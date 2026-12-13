@@ -49,12 +49,13 @@ dependencies:
       - fastjsonschema==2.22.2
       - fonttools==4.66.0
       - fqdn==1.5.1
+      - geopandas==1.2.0
       - h11==0.16.0
       - h5py==3.16.0
       - httpcore==1.0.9
       - httpx==0.28.1
       - idna==3.20
-      - ipykernel==7.3.0
+      - ipykernel<7
       - ipython==9.17.1
       - ipython-pygments-lexers==1.1.1
       - ipywidgets==8.1.9
