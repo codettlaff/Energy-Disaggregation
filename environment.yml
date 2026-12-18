@@ -120,6 +120,7 @@ dependencies:
       - rpds-py==2026.6.3
       - scikit-learn==1.9.1
       - scipy==1.17.1
+      - seaborn>=0.13.2
       - send2trash==2.1.0
       - six==1.17.0
       - soupsieve==2.10
