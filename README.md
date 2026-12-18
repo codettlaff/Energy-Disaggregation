@@ -1,6 +1,6 @@
 # Energy-Disaggregation
 
-The focus is predicting rooftop PV generation from weather data. The project uses three years (July 2010 – June 2013) of half-hourly smart-meter data from 300 Ausgrid solar homes in Sydney, paired with historical ERA5 weather and sun-position data from Open-Meteo. Models are compared on how well they generalize to new days, new customers, and both.
+The focus is predicting rooftop PV generation from weather data. The project uses three years (July 2010 – June 2013) of half-hourly smart-meter data from 300 Ausgrid solar homes in Sydney, paired with historical ERA5 weather and sun-position data from Open-Meteo. Models are compared on how well they generalize to new days, new customers, and both. **Read the Report**.
 
 > **Just want the results?** Ready-made predictions (`regression_predictions.csv`) can be downloaded from the [Releases](https://github.com/codettlaff/Energy-Disaggregation/releases) page. Put the file in `results/` and skip to step 4 below.
 
