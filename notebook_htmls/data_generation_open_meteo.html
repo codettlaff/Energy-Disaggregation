@@ -7796,75 +7796,125 @@ a.anchor-link {
 <!-- End of mermaid configuration --></head>
 <body class="jp-Notebook" data-jp-theme-light="true" data-jp-theme-name="JupyterLab Light">
 <main>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=1922b427">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=1e4ee5d6">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h1 id="Data-Generation-Open-Meteo">Data Generation Open-Meteo<a class="anchor-link" href="#Data-Generation-Open-Meteo">¶</a></h1><h2 id="Imports">Imports<a class="anchor-link" href="#Imports">¶</a></h2>
+<h1 id="Data-Generation:-Open-Meteo-Weather-and-Solar-Position">Data Generation: Open-Meteo Weather and Solar Position<a class="anchor-link" href="#Data-Generation:-Open-Meteo-Weather-and-Solar-Position">¶</a></h1><p>This notebook downloads historical weather for every postcode in the Ausgrid dataset, converts it to the same half-hourly, end-of-interval, UTC grid as the smart-meter data, and adds the sun's position for each postcode.</p>
+<p><strong>Inputs</strong></p>
+<ul>
+<li><code>start_datetime</code> and <code>end_datetime</code>.</li>
+<li><code>ausgrid_postcodes.csv</code>: Contains <code>customer</code> and <code>postcode</code> columns.</li>
+<li><a href="https://www.geonames.org/">GeoNames</a> postal-code data for Australia, used to find each postcode's coordinates. Downloaded once and cached in <code>data/geonames/</code>.</li>
+<li>ERA5 reanalysis weather from the <a href="https://open-meteo.com/en/docs/historical-weather-api">Open-Meteo Historical Weather API</a>. Downloaded once per ERA5 grid cell and cached in <code>data/open-meteo</code>.</li>
+</ul>
+<p><strong>Outputs</strong> (<code>processed_data/</code>)</p>
+<ul>
+<li><code>postcode_coordinates.csv</code>: One row per postcode: coordinates, number of GeoNames localities averaged, ERA5 grid cell.</li>
+<li><code>open_meteo_processed_data.csv</code>: One row per postcode per half-hour: <code>Postcode</code>, <code>datetime</code>, seven weather variables <code>solar_zenith</code>, <code>solar_azimuth</code>.</li>
+</ul>
+<h2 id="Conventions">Conventions<a class="anchor-link" href="#Conventions">¶</a></h2><ol>
+<li><strong>End-of-interval labels</strong>: Each row describes the half hour ending at <code>datetime</code>.</li>
+<li><strong>All datetimes are in UTC</strong>: The data is saved with timezone-aware <code>datetime</code> labels (<code>+00:00</code>), exactly as for the Ausgrid data, so the two tables can be merged directly on <code>['Postcode', 'datetime']</code>. There are no daylight-saving gaps or repeats in UTC, so the weather has no missing slots.</li>
+<li><strong>Units</strong>: Temperature in °C, wind speed in km/h, irradiance in W/m², cloud cover in %, sunshine duration in seconds within the half hour (0 to 1,800), angles in degrees.</li>
+</ol>
+<h2 id="Notes-on-the-weather-data">Notes on the weather data<a class="anchor-link" href="#Notes-on-the-weather-data">¶</a></h2><ol>
+<li><strong>ERA5 radiation is an average over the preceding hour</strong>: Open-Meteo documents shortwave, direct-normal and diffuse radiation as the preceding hour mean. Sunshine duration is the preceding hour sum. Temperature, wind, and cloud cover are instantaneous values at the labelled time.</li>
+<li><strong>ERA5 time-resolution is one-hour</strong>: ERA5 has no information at a finer time scale than an hour. We obtain half-hourly values using interpolation.</li>
+<li><strong>ERA5's spatial resolution is 0.25° (about 25 km).</strong>: Postcodes in the same grid cell get identical weather. To save API calls, we download each grid cell once and share it between postcodes. The sun's position is still calculated at each postcode's own coordinates.</li>
+</ol>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=57a55fec">
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=73862a1f">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="Setup">Setup<a class="anchor-link" href="#Setup">¶</a></h2><h3 id="Imports">Imports<a class="anchor-link" href="#Imports">¶</a></h3>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=f1f6c8e7">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [1]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [8]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">requests</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">io</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">zipfile</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pvlib</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">requests</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">IPython.display</span><span class="w"> </span><span class="kn">import</span> <span class="n">display</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">shutil</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">urllib.request</span>
 </pre></div>
 </div>
 </div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=78504889">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=804c9201">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="Choose-Location">Choose Location<a class="anchor-link" href="#Choose-Location">¶</a></h2><ul>
-<li>Source: [(<a href="https://earth.google.com/">https://earth.google.com/</a>)]</li>
-</ul>
-<p>Set the approximate latitude and longitude for Australian postcode 2076. This is the postcode used by the ausgrid dataset. If using smart-meter data from another location, change these parameters.</p>
+<h3 id="Directories">Directories<a class="anchor-link" href="#Directories">¶</a></h3>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=48821747">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=bb582150">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [2]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [9]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">time_zone</span> <span class="o">=</span> <span class="s1">'Australia/Sydney'</span>
-<span class="n">lat</span> <span class="o">=</span> <span class="o">-</span><span class="mf">33.8688</span>
-<span class="n">lon</span> <span class="o">=</span> <span class="mf">151.2093</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">base_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getcwd</span><span class="p">(),</span> <span class="s1">'..'</span><span class="p">)</span>
+<span class="n">processed_data_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">base_dir</span><span class="p">,</span> <span class="s1">'processed_data'</span><span class="p">)</span>
+
+<span class="n">geonames_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">base_dir</span><span class="p">,</span> <span class="s1">'data'</span><span class="p">,</span> <span class="s1">'geonames'</span><span class="p">)</span>
+<span class="n">open_meteo_cache_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">base_dir</span><span class="p">,</span> <span class="s1">'data'</span><span class="p">,</span> <span class="s1">'open_meteo'</span><span class="p">)</span>
+
+<span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="p">(</span><span class="n">processed_data_dir</span><span class="p">,</span> <span class="n">geonames_dir</span><span class="p">,</span> <span class="n">open_meteo_cache_dir</span><span class="p">):</span>
+    <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="n">geonames_filepath</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">geonames_dir</span><span class="p">,</span> <span class="s1">'AU.txt'</span><span class="p">)</span>
+<span class="n">postcodes_filepath</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">processed_data_dir</span><span class="p">,</span> <span class="s1">'ausgrid_postcodes.csv'</span><span class="p">)</span>
+<span class="n">coordinates_filepath</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">processed_data_dir</span><span class="p">,</span> <span class="s1">'postcode_coordinates.csv'</span><span class="p">)</span>
+<span class="n">output_filepath</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">processed_data_dir</span><span class="p">,</span> <span class="s1">'open_meteo_processed_data.csv'</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=ac0b3a4c">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=87a9bb0f">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="Load-Data">Load Data<a class="anchor-link" href="#Load-Data">¶</a></h2><h3 id="Directories">Directories<a class="anchor-link" href="#Directories">¶</a></h3>
+<h3 id="Settings">Settings<a class="anchor-link" href="#Settings">¶</a></h3>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=3d644daf">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=a69b2f97">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7872,74 +7922,33 @@ a.anchor-link {
 <div class="jp-InputPrompt jp-InputArea-prompt">In [3]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">base_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getcwd</span><span class="p">(),</span> <span class="s1">'..'</span><span class="p">)</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># First and last datetime in UTC</span>
+<span class="n">first_label</span> <span class="o">=</span> <span class="s1">'2010-06-30 14:30:00+00:00'</span>
+<span class="n">last_label</span> <span class="o">=</span> <span class="s1">'2013-06-30 14:00:00+00:00'</span>
 
-<span class="n">processed_data_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">base_dir</span><span class="p">,</span> <span class="s1">'processed_data'</span><span class="p">)</span>
-<span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">processed_data_dir</span><span class="p">):</span> <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">processed_data_dir</span><span class="p">)</span>
+<span class="c1"># Weather Variables</span>
+<span class="n">preceding_hour_variables</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'shortwave_radiation'</span><span class="p">,</span> <span class="s1">'direct_normal_irradiance'</span><span class="p">,</span> <span class="s1">'diffuse_radiation'</span><span class="p">,</span> <span class="s1">'sunshine_duration'</span><span class="p">]</span>
+<span class="n">instantaneous_variables</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'temperature_2m'</span><span class="p">,</span> <span class="s1">'wind_speed_10m'</span><span class="p">,</span> <span class="s1">'cloud_cover'</span><span class="p">]</span>
+
+<span class="c1"># ERA5 grid spacing in degress, used to group postcodes into shared downloads</span>
+<span class="n">era5_grid_step</span> <span class="o">=</span> <span class="mf">0.25</span>
 </pre></div>
 </div>
 </div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=e2956236">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=ba3155ac">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="Load-Data">Load Data<a class="anchor-link" href="#Load-Data">¶</a></h2><ul>
-<li>Source: [(<a href="https://open-meteo.com/en/docs">https://open-meteo.com/en/docs</a>)]</li>
-<li>Source: [(<a href="https://gu-eresearch.github.io/web_scraping_workshop/content/3-APIs.html">https://gu-eresearch.github.io/web_scraping_workshop/content/3-APIs.html</a>)]</li>
-</ul>
-<p>Open-Meteo combines weather model outputs from multiple national weather services. For each location, the highest-resoltion model is chosen automatically. The API endpoint <code>/v1/forecast</code> accepts a geographical coordinate, list of weather variables, and start and end date. Days always start at <code>0:00</code> and contains 168 hours. The parameter <code>hourly=</code> accepts a list of variables, for which data will be returned at an hourly time-resolution. The <code>minute_15=</code> parameter can be used to get 15-minute-resolution data. If only hourly-resolution models are available, then the data is automatically interpolated.</p>
-<p>We could download the data as CSV's from the Open-Meteo website, but it is more convenient to use the API. In webscraping, an API allows python to access a database stored on a webpage. Using a website's API is often the easiest way to access its data. The URL contains the <code>endpoint</code> to the base webstie, and the <code>relative path</code> to the dataset of interest. We can pull the data into python using <code>requests.get()</code>.</p>
+<h3 id="Load-Postcodes">Load Postcodes<a class="anchor-link" href="#Load-Postcodes">¶</a></h3>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=5f11cb9a">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [4]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">variable_list</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'temperature_2m,wind_speed_10m,shortwave_radiation,cloud_cover,direct_normal_irradiance,diffuse_radiation,sunshine_duration'</span><span class="p">]</span>
-
-<span class="n">url</span> <span class="o">=</span> <span class="s2">"https://archive-api.open-meteo.com/v1/archive"</span>
-<span class="n">params</span> <span class="o">=</span> <span class="p">{</span>
-    <span class="s1">'latitude'</span><span class="p">:</span> <span class="n">lat</span><span class="p">,</span>
-    <span class="s1">'longitude'</span><span class="p">:</span> <span class="n">lon</span><span class="p">,</span>
-    <span class="s1">'start_date'</span><span class="p">:</span> <span class="s1">'2010-07-01'</span><span class="p">,</span>
-    <span class="s1">'end_date'</span><span class="p">:</span> <span class="s1">'2013-06-30'</span><span class="p">,</span>
-    <span class="s1">'hourly'</span><span class="p">:</span> <span class="n">variable_list</span><span class="p">,</span>
-    <span class="s1">'models'</span><span class="p">:</span> <span class="s1">'era5'</span><span class="p">,</span>
-    <span class="s1">'timezone'</span><span class="p">:</span> <span class="s1">'Australia/Sydney'</span><span class="p">,</span>
-    <span class="s1">'temperature_unit'</span><span class="p">:</span> <span class="s1">'celsius'</span><span class="p">,</span>
-    <span class="s1">'precipitation_unit'</span><span class="p">:</span> <span class="s1">'mm'</span><span class="p">}</span>
-
-<span class="n">response</span> <span class="o">=</span> <span class="n">requests</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="n">params</span><span class="p">)</span>
-<span class="n">response</span><span class="o">.</span><span class="n">raise_for_status</span><span class="p">()</span>
-
-<span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()[</span><span class="s1">'hourly'</span><span class="p">])</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=b14c89d8">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>We request hourly historical ERA5 weather data for that location from July 2010 through June 2013, including temperature wind, solar radiation, cloud cover, and sunshine duration. We checks that the request succeeded, then converts the returned hourly data into a pandas DataFrame. Next, we inspect the dataframe:</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=062fcea2">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=48b7d561">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7947,10 +7956,103 @@ a.anchor-link {
 <div class="jp-InputPrompt jp-InputArea-prompt">In [5]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Shape: </span><span class="si">{</span><span class="n">df</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Columns: </span><span class="si">{</span><span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Missing values: </span><span class="si">{</span><span class="n">df</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
-<span class="n">display</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">postcodes</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">postcodes_filepath</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="p">{</span><span class="s1">'Postcode'</span><span class="p">:</span> <span class="s1">'Int64'</span><span class="p">})</span>
+<span class="n">display</span><span class="p">(</span><span class="n">postcodes</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
+</div>
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output" data-mime-type="text/html" tabindex="0">
+<div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>Customer</th>
+<th>Postcode</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>0</th>
+<td>1</td>
+<td>2076</td>
+</tr>
+<tr>
+<th>1</th>
+<td>2</td>
+<td>2259</td>
+</tr>
+<tr>
+<th>2</th>
+<td>3</td>
+<td>2263</td>
+</tr>
+<tr>
+<th>3</th>
+<td>4</td>
+<td>2220</td>
+</tr>
+<tr>
+<th>4</th>
+<td>5</td>
+<td>2261</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=007ee718">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="Postcode-Coordinates">Postcode Coordinates<a class="anchor-link" href="#Postcode-Coordinates">¶</a></h2><p>Open-meteo needs a latitude and longitude, so each postcode needs coordinates. We use GeoName's free postal-code file for Australia, which lists every locality with its postcode and estimated coordinates. A postcode often covers several localities, so we take the average of their coordinates as the postcode's location.</p>
+<p>The GeoNames columns are: country code, postal code, place name, administative codes, latitude, longitude, and accuracy.</p>
+<p>Caching means keeping a local copy of something that's slow to download or calculate, and reusing that copy instead of fetching it again each time. If <code>geonames_filepath</code> already exists, it skips the download.</p>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=3e34696f">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [10]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">geonames_filepath</span><span class="p">):</span>
+    <span class="n">zip_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">geonames_dir</span><span class="p">,</span> <span class="s1">'AU.zip'</span><span class="p">)</span>
+    <span class="n">urllib</span><span class="o">.</span><span class="n">request</span><span class="o">.</span><span class="n">urlretrieve</span><span class="p">(</span><span class="s1">'https://download.geonames.org/export/zip/AU.zip'</span><span class="p">,</span> <span class="n">zip_path</span><span class="p">)</span>  <span class="c1"># download the zip</span>
+    <span class="n">shutil</span><span class="o">.</span><span class="n">unpack_archive</span><span class="p">(</span><span class="n">zip_path</span><span class="p">,</span> <span class="n">geonames_dir</span><span class="p">)</span>  <span class="c1"># unzip it (creates AU.txt)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Downloaded GeoNames postal codes to </span><span class="si">{</span><span class="n">geonames_filepath</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">else</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Using cached GeoNames postal codes: </span><span class="si">{</span><span class="n">geonames_filepath</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -7963,10 +8065,492 @@ a.anchor-link {
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Shape: (26304, 8)
-Columns: ['time', 'temperature_2m', 'wind_speed_10m', 'shortwave_radiation', 'cloud_cover', 'direct_normal_irradiance', 'diffuse_radiation', 'sunshine_duration']
-Missing values: 0
+<pre>Downloaded GeoNames postal codes to c:\Users\codett\Documents\GitHub\Energy-Disaggregation\data_generation\..\data\geonames\AU.txt
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=2bcad004">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [11]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">geonames</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span>
+    <span class="n">geonames_filepath</span><span class="p">,</span> <span class="n">sep</span><span class="o">=</span><span class="s1">'</span><span class="se">\t</span><span class="s1">'</span><span class="p">,</span> <span class="n">header</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="p">{</span><span class="s1">'postal_code'</span><span class="p">:</span> <span class="nb">str</span><span class="p">},</span>
+    <span class="n">names</span><span class="o">=</span><span class="p">[</span><span class="s1">'country_code'</span><span class="p">,</span> <span class="s1">'postal_code'</span><span class="p">,</span> <span class="s1">'place_name'</span><span class="p">,</span> <span class="s1">'admin_name1'</span><span class="p">,</span> <span class="s1">'admin_code1'</span><span class="p">,</span>
+           <span class="s1">'admin_name2'</span><span class="p">,</span> <span class="s1">'admin_code2'</span><span class="p">,</span> <span class="s1">'admin_name3'</span><span class="p">,</span> <span class="s1">'admin_code3'</span><span class="p">,</span>
+           <span class="s1">'latitude'</span><span class="p">,</span> <span class="s1">'longitude'</span><span class="p">,</span> <span class="s1">'accuracy'</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">geonames</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> Australian localities, </span><span class="si">{</span><span class="n">geonames</span><span class="p">[</span><span class="s1">'postal_code'</span><span class="p">]</span><span class="o">.</span><span class="n">nunique</span><span class="p">()</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> postcodes"</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
+</div>
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
+<pre>18,566 Australian localities, 3,170 postcodes
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=2e4ff27c">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<p>This cell gives each Ausgrid postcode a single latitude and longitude, which we can then use to request weather data from Open-Meteo. It also measures how spread out each postcode is.</p>
+<ol>
+<li>Find matching GeoNames rows.</li>
+</ol>
+<ul>
+<li><code>wanted</code>: Customer's unique postcodes converted to strings.</li>
+<li><code>matches</code>: GeoNames rows whose postcode is in that list.</li>
+</ul>
+<ol start="2">
+<li>Group rows by postcode and build one row per postcode.</li>
+</ol>
+<ul>
+<li><code>latitude</code>, <code>longitude</code>: Average location of localities.</li>
+<li><code>localities</code>: How many localities the postcode contains.</li>
+</ul>
+<ol start="3">
+<li>Measure the spread: checks how well one center point represents the whole postcode.</li>
+</ol>
+<ul>
+<li><code>join</code>: attatches each postcode's center (<code>latitude_mean</code>, <code>longitude_mean</code>) to each of its locality rows.</li>
+<li><code>dy</code>: turns north-south difference into km. One degree of latitude is about 111.2 km.</li>
+<li><code>dx</code>: Does the same for east-west. One degree of longitude gets shorter as you move away from the equator, so it's multiplied by <code>cos(latitude)</code>.</li>
+<li><code>np.hypot(dx, dy)</code> gives the straight-line distance from each locality to the center. Grouping by postcode and taking <code>.max()</code> gives <code>spread_km</code>: the farthest any locality is from the center.</li>
+</ul>
+<p>A small spread means one point represents the postcode well. A large spread means the weather at the center point may not match every home in that postcode.</p>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=887502b2">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [31]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">wanted</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">postcodes</span><span class="p">[</span><span class="s1">'Postcode'</span><span class="p">]</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span><span class="o">.</span><span class="n">unique</span><span class="p">()]</span>
+<span class="n">matches</span> <span class="o">=</span> <span class="n">geonames</span><span class="p">[</span><span class="n">geonames</span><span class="p">[</span><span class="s1">'postal_code'</span><span class="p">]</span><span class="o">.</span><span class="n">isin</span><span class="p">(</span><span class="n">wanted</span><span class="p">)]</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+<span class="n">matches</span><span class="p">[</span><span class="s1">'Postcode'</span><span class="p">]</span> <span class="o">=</span> <span class="n">matches</span><span class="p">[</span><span class="s1">'postal_code'</span><span class="p">]</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">)</span>
 
+<span class="n">coords</span> <span class="o">=</span> <span class="n">matches</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s1">'Postcode'</span><span class="p">)</span><span class="o">.</span><span class="n">agg</span><span class="p">(</span>
+    <span class="n">latitude</span><span class="o">=</span><span class="p">(</span><span class="s1">'latitude'</span><span class="p">,</span> <span class="s1">'mean'</span><span class="p">),</span>
+    <span class="n">longitude</span><span class="o">=</span><span class="p">(</span><span class="s1">'longitude'</span><span class="p">,</span> <span class="s1">'mean'</span><span class="p">),</span>
+    <span class="n">localities</span><span class="o">=</span><span class="p">(</span><span class="s1">'place_name'</span><span class="p">,</span> <span class="s1">'count'</span><span class="p">))</span>
+
+<span class="c1"># Largest distance from a locality to the postcode's average location</span>
+<span class="n">matches</span> <span class="o">=</span> <span class="n">matches</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">coords</span><span class="p">[[</span><span class="s1">'latitude'</span><span class="p">,</span> <span class="s1">'longitude'</span><span class="p">]],</span> <span class="n">on</span><span class="o">=</span><span class="s1">'Postcode'</span><span class="p">,</span> <span class="n">rsuffix</span><span class="o">=</span><span class="s1">'_mean'</span><span class="p">)</span>
+<span class="n">dy</span> <span class="o">=</span> <span class="p">(</span><span class="n">matches</span><span class="p">[</span><span class="s1">'latitude'</span><span class="p">]</span> <span class="o">-</span> <span class="n">matches</span><span class="p">[</span><span class="s1">'latitude_mean'</span><span class="p">])</span> <span class="o">*</span> <span class="mf">111.2</span>
+<span class="n">dx</span> <span class="o">=</span> <span class="p">(</span><span class="n">matches</span><span class="p">[</span><span class="s1">'longitude'</span><span class="p">]</span> <span class="o">-</span> <span class="n">matches</span><span class="p">[</span><span class="s1">'longitude_mean'</span><span class="p">])</span> <span class="o">*</span> <span class="mf">111.2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">radians</span><span class="p">(</span><span class="n">matches</span><span class="p">[</span><span class="s1">'latitude_mean'</span><span class="p">]))</span>
+<span class="n">coords</span><span class="p">[</span><span class="s1">'spread_km'</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">hypot</span><span class="p">(</span><span class="n">dx</span><span class="p">,</span> <span class="n">dy</span><span class="p">)</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="n">matches</span><span class="p">[</span><span class="s1">'Postcode'</span><span class="p">])</span><span class="o">.</span><span class="n">max</span><span class="p">()</span>
+
+<span class="n">display</span><span class="p">(</span><span class="n">coords</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
+</div>
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output" data-mime-type="text/html" tabindex="0">
+<div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>latitude</th>
+<th>longitude</th>
+<th>localities</th>
+<th>spread_km</th>
+</tr>
+<tr>
+<th>Postcode</th>
+<th></th>
+<th></th>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>2008</th>
+<td>-33.888567</td>
+<td>151.196533</td>
+<td>3</td>
+<td>0.403642</td>
+</tr>
+<tr>
+<th>2010</th>
+<td>-33.881367</td>
+<td>151.215633</td>
+<td>3</td>
+<td>0.516607</td>
+</tr>
+<tr>
+<th>2018</th>
+<td>-33.921150</td>
+<td>151.207900</td>
+<td>2</td>
+<td>0.627725</td>
+</tr>
+<tr>
+<th>2021</th>
+<td>-33.890467</td>
+<td>151.227500</td>
+<td>3</td>
+<td>0.721223</td>
+</tr>
+<tr>
+<th>2025</th>
+<td>-33.886700</td>
+<td>151.242300</td>
+<td>1</td>
+<td>0.000000</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=05366221">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="ERA5-Grid-Cells">ERA5 Grid Cells<a class="anchor-link" href="#ERA5-Grid-Cells">¶</a></h2><h3 id="Group-postcodes-by-grid-cell">Group postcodes by grid cell<a class="anchor-link" href="#Group-postcodes-by-grid-cell">¶</a></h3><p>ERA5 data sits on a regular 0.25° grid, and Open-Meteo returns the grid point nearest to the requested coordinates. We snap each postcode to its nearest grid point, so that postcodes that share a grid cell share one download.</p>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=bec3644b">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [34]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">coords</span><span class="p">[</span><span class="s1">'cell_latitude'</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">coords</span><span class="p">[</span><span class="s1">'latitude'</span><span class="p">]</span> <span class="o">/</span> <span class="n">era5_grid_step</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">()</span> <span class="o">*</span> <span class="n">era5_grid_step</span>
+<span class="n">coords</span><span class="p">[</span><span class="s1">'cell_longitude'</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">coords</span><span class="p">[</span><span class="s1">'longitude'</span><span class="p">]</span> <span class="o">/</span> <span class="n">era5_grid_step</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">()</span> <span class="o">*</span> <span class="n">era5_grid_step</span>
+
+<span class="n">cells</span> <span class="o">=</span> <span class="p">(</span><span class="n">coords</span><span class="o">.</span><span class="n">reset_index</span><span class="p">()</span>
+         <span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s1">'cell_latitude'</span><span class="p">,</span> <span class="s1">'cell_longitude'</span><span class="p">])</span>
+         <span class="o">.</span><span class="n">agg</span><span class="p">(</span><span class="n">n_postcodes</span><span class="o">=</span><span class="p">(</span><span class="s1">'Postcode'</span><span class="p">,</span> <span class="s1">'count'</span><span class="p">),</span> <span class="n">postcodes</span><span class="o">=</span><span class="p">(</span><span class="s1">'Postcode'</span><span class="p">,</span> <span class="nb">list</span><span class="p">))</span>
+         <span class="o">.</span><span class="n">reset_index</span><span class="p">())</span>
+
+<span class="n">display</span><span class="p">(</span><span class="n">coords</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
+<span class="n">display</span><span class="p">(</span><span class="n">cells</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
+</div>
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output" data-mime-type="text/html" tabindex="0">
+<div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>latitude</th>
+<th>longitude</th>
+<th>localities</th>
+<th>spread_km</th>
+<th>cell_latitude</th>
+<th>cell_longitude</th>
+</tr>
+<tr>
+<th>Postcode</th>
+<th></th>
+<th></th>
+<th></th>
+<th></th>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>2008</th>
+<td>-33.888567</td>
+<td>151.196533</td>
+<td>3</td>
+<td>0.403642</td>
+<td>-34.0</td>
+<td>151.25</td>
+</tr>
+<tr>
+<th>2010</th>
+<td>-33.881367</td>
+<td>151.215633</td>
+<td>3</td>
+<td>0.516607</td>
+<td>-34.0</td>
+<td>151.25</td>
+</tr>
+<tr>
+<th>2018</th>
+<td>-33.921150</td>
+<td>151.207900</td>
+<td>2</td>
+<td>0.627725</td>
+<td>-34.0</td>
+<td>151.25</td>
+</tr>
+<tr>
+<th>2021</th>
+<td>-33.890467</td>
+<td>151.227500</td>
+<td>3</td>
+<td>0.721223</td>
+<td>-34.0</td>
+<td>151.25</td>
+</tr>
+<tr>
+<th>2025</th>
+<td>-33.886700</td>
+<td>151.242300</td>
+<td>1</td>
+<td>0.000000</td>
+<td>-34.0</td>
+<td>151.25</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output" data-mime-type="text/html" tabindex="0">
+<div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>cell_latitude</th>
+<th>cell_longitude</th>
+<th>n_postcodes</th>
+<th>postcodes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>0</th>
+<td>-34.00</td>
+<td>151.00</td>
+<td>18</td>
+<td>[2134, 2135, 2162, 2190, 2196, 2198, 2200, 220...</td>
+</tr>
+<tr>
+<th>1</th>
+<td>-34.00</td>
+<td>151.25</td>
+<td>18</td>
+<td>[2008, 2010, 2018, 2021, 2025, 2026, 2031, 203...</td>
+</tr>
+<tr>
+<th>2</th>
+<td>-33.75</td>
+<td>151.00</td>
+<td>8</td>
+<td>[2076, 2077, 2079, 2119, 2120, 2126, 2137, 2154]</td>
+</tr>
+<tr>
+<th>3</th>
+<td>-33.75</td>
+<td>151.25</td>
+<td>18</td>
+<td>[2029, 2039, 2041, 2046, 2047, 2066, 2074, 208...</td>
+</tr>
+<tr>
+<th>4</th>
+<td>-33.50</td>
+<td>151.00</td>
+<td>1</td>
+<td>[2159]</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=7715239d">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="Download-Hourly-ERA5-Weather">Download Hourly ERA5 Weather<a class="anchor-link" href="#Download-Hourly-ERA5-Weather">¶</a></h2><p><code>download_cell()</code> requests hourly ERA5 data for one grid cell, in UTC. Each sucessful download is saved to <code>data/open-meteo/</code>.</p>
+<p>Open-Meteo's free API counts heavy requests as many calls. They limit to roughly 600 calls a minute. We call <code>download_cell</code> wait and retry when it gets a 429.</p>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=d597f910">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [41]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">url</span> <span class="o">=</span> <span class="s1">'https://archive-api.open-meteo.com/v1/archive'</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">try_download_cell</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Make one API request and return the hourly data as a DataFrame."""</span>
+    <span class="n">response</span> <span class="o">=</span> <span class="n">requests</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="n">params</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">300</span><span class="p">)</span>
+    <span class="n">response</span><span class="o">.</span><span class="n">raise_for_status</span><span class="p">()</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span>
+
+    <span class="n">hourly</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">result</span><span class="p">[</span><span class="s1">'hourly'</span><span class="p">])</span>
+    <span class="n">hourly</span><span class="p">[</span><span class="s1">'time'</span><span class="p">]</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">hourly</span><span class="p">[</span><span class="s1">'time'</span><span class="p">],</span> <span class="n">utc</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">hourly</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">download_cell</span><span class="p">(</span><span class="n">lat</span><span class="p">,</span> <span class="n">lon</span><span class="p">,</span> <span class="n">start_date</span><span class="p">,</span> <span class="n">end_date</span><span class="p">,</span> <span class="n">max_attempts</span><span class="o">=</span><span class="mi">5</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Download one grid cell, waiting and retrying if rate limited (HTTP 429)."""</span>
+    <span class="n">params</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s1">'latitude'</span><span class="p">:</span> <span class="n">lat</span><span class="p">,</span>
+        <span class="s1">'longitude'</span><span class="p">:</span> <span class="n">lon</span><span class="p">,</span>
+        <span class="s1">'start_date'</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">start_date</span><span class="p">),</span>
+        <span class="s1">'end_date'</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">end_date</span><span class="p">),</span>
+        <span class="s1">'hourly'</span><span class="p">:</span> <span class="s1">','</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">instantaneous_variables</span> <span class="o">+</span> <span class="n">preceding_hour_variables</span><span class="p">),</span>
+        <span class="s1">'models'</span><span class="p">:</span> <span class="s1">'era5'</span><span class="p">,</span>
+        <span class="s1">'timezone'</span><span class="p">:</span> <span class="s1">'GMT'</span><span class="p">,</span>
+        <span class="s1">'temperature_unit'</span><span class="p">:</span> <span class="s1">'celsius'</span><span class="p">,</span>
+        <span class="s1">'wind_speed_unit'</span><span class="p">:</span> <span class="s1">'kmh'</span><span class="p">}</span>
+
+    <span class="k">for</span> <span class="n">attempt</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_attempts</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">try_download_cell</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">requests</span><span class="o">.</span><span class="n">HTTPError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">e</span><span class="o">.</span><span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">!=</span> <span class="mi">429</span> <span class="ow">or</span> <span class="n">attempt</span> <span class="o">==</span> <span class="n">max_attempts</span><span class="p">:</span>
+                <span class="k">raise</span>  <span class="c1"># other errors, or out of retries</span>
+            <span class="n">wait</span> <span class="o">=</span> <span class="mi">60</span> <span class="o">*</span> <span class="n">attempt</span>  <span class="c1"># 1, 2, 3, 4 minutes</span>
+            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Rate limited at (</span><span class="si">{</span><span class="n">lat</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">lon</span><span class="si">}</span><span class="s2">), attempt </span><span class="si">{</span><span class="n">attempt</span><span class="si">}</span><span class="s2">; waiting </span><span class="si">{</span><span class="n">wait</span><span class="si">}</span><span class="s2"> s..."</span><span class="p">)</span>
+            <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">wait</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=bec7659d">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [42]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">start_date</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timestamp</span><span class="p">(</span><span class="n">first_label</span><span class="p">)</span><span class="o">.</span><span class="n">date</span><span class="p">()</span>
+<span class="n">end_date</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timestamp</span><span class="p">(</span><span class="n">last_label</span><span class="p">)</span><span class="o">.</span><span class="n">date</span><span class="p">()</span>
+
+<span class="n">cell_frames</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">cell</span> <span class="ow">in</span> <span class="n">cells</span><span class="o">.</span><span class="n">iterrows</span><span class="p">():</span>
+    <span class="n">lat</span><span class="p">,</span> <span class="n">lon</span> <span class="o">=</span> <span class="n">cell</span><span class="p">[</span><span class="s1">'cell_latitude'</span><span class="p">],</span> <span class="n">cell</span><span class="p">[</span><span class="s1">'cell_longitude'</span><span class="p">]</span>
+    <span class="n">cache_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">open_meteo_cache_dir</span><span class="p">,</span> <span class="sa">f</span><span class="s1">'era5_</span><span class="si">{</span><span class="n">lat</span><span class="si">:</span><span class="s1">.2f</span><span class="si">}</span><span class="s1">_</span><span class="si">{</span><span class="n">lon</span><span class="si">:</span><span class="s1">.2f</span><span class="si">}</span><span class="s1">.csv'</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">cache_path</span><span class="p">):</span>
+        <span class="n">hourly</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">cache_path</span><span class="p">,</span> <span class="n">parse_dates</span><span class="o">=</span><span class="p">[</span><span class="s1">'time'</span><span class="p">])</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">hourly</span> <span class="o">=</span> <span class="n">download_cell</span><span class="p">(</span><span class="n">lat</span><span class="p">,</span> <span class="n">lon</span><span class="p">,</span> <span class="n">start_date</span><span class="p">,</span> <span class="n">end_date</span><span class="p">)</span>
+        <span class="n">hourly</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="n">cache_path</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>  <span class="c1"># be polite to the free API</span>
+
+    <span class="n">hourly</span><span class="p">[</span><span class="s1">'cell_latitude'</span><span class="p">],</span> <span class="n">hourly</span><span class="p">[</span><span class="s1">'cell_longitude'</span><span class="p">]</span> <span class="o">=</span> <span class="n">lat</span><span class="p">,</span> <span class="n">lon</span>
+    <span class="n">cell_frames</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">hourly</span><span class="p">)</span>
+
+<span class="n">weather_hourly</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">cell_frames</span><span class="p">,</span> <span class="n">ignore_index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="c1"># One row per postcode per hour: postcode, coordinates, weather</span>
+<span class="n">postcode_coords</span> <span class="o">=</span> <span class="n">coords</span><span class="o">.</span><span class="n">reset_index</span><span class="p">()[[</span><span class="s1">'Postcode'</span><span class="p">,</span> <span class="s1">'latitude'</span><span class="p">,</span> <span class="s1">'longitude'</span><span class="p">,</span> <span class="s1">'cell_latitude'</span><span class="p">,</span> <span class="s1">'cell_longitude'</span><span class="p">]]</span>
+<span class="n">weather_hourly</span> <span class="o">=</span> <span class="n">postcode_coords</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">weather_hourly</span><span class="p">,</span> <span class="n">on</span><span class="o">=</span><span class="p">[</span><span class="s1">'cell_latitude'</span><span class="p">,</span> <span class="s1">'cell_longitude'</span><span class="p">])</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">cells</span><span class="p">)</span><span class="si">}</span><span class="s2"> cells, </span><span class="si">{</span><span class="n">weather_hourly</span><span class="p">[</span><span class="s1">'Postcode'</span><span class="p">]</span><span class="o">.</span><span class="n">nunique</span><span class="p">()</span><span class="si">}</span><span class="s2"> postcodes, </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">weather_hourly</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> rows"</span><span class="p">)</span>
+<span class="n">display</span><span class="p">(</span><span class="n">weather_hourly</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
+</div>
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
+<pre>15 cells, 100 postcodes, 2,632,800 rows
 </pre>
 </div>
 </div>
@@ -7991,70 +8575,118 @@ Missing values: 0
 <thead>
 <tr style="text-align: right;">
 <th></th>
+<th>Postcode</th>
+<th>latitude</th>
+<th>longitude</th>
+<th>cell_latitude</th>
+<th>cell_longitude</th>
 <th>time</th>
 <th>temperature_2m</th>
 <th>wind_speed_10m</th>
-<th>shortwave_radiation</th>
 <th>cloud_cover</th>
+<th>shortwave_radiation</th>
 <th>direct_normal_irradiance</th>
 <th>diffuse_radiation</th>
 <th>sunshine_duration</th>
+<th>grid_latitude</th>
+<th>grid_longitude</th>
+<th>grid_elevation</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <th>0</th>
-<td>2010-07-01T00:00</td>
-<td>4.7</td>
-<td>9.1</td>
-<td>0.0</td>
+<td>2008</td>
+<td>-33.888567</td>
+<td>151.196533</td>
+<td>-34.0</td>
+<td>151.25</td>
+<td>2010-06-30 00:00:00+00:00</td>
+<td>7.1</td>
+<td>10.0</td>
 <td>0</td>
-<td>0.0</td>
-<td>0.0</td>
+<td>357.0</td>
+<td>753.3</td>
+<td>68.0</td>
+<td>3600.0</td>
+<td>-34.0</td>
+<td>151.0</td>
 <td>0.0</td>
 </tr>
 <tr>
 <th>1</th>
-<td>2010-07-01T01:00</td>
-<td>4.3</td>
-<td>8.3</td>
-<td>0.0</td>
-<td>1</td>
-<td>0.0</td>
-<td>0.0</td>
+<td>2008</td>
+<td>-33.888567</td>
+<td>151.196533</td>
+<td>-34.0</td>
+<td>151.25</td>
+<td>2010-06-30 01:00:00+00:00</td>
+<td>10.5</td>
+<td>11.0</td>
+<td>0</td>
+<td>466.0</td>
+<td>806.2</td>
+<td>77.0</td>
+<td>3600.0</td>
+<td>-34.0</td>
+<td>151.0</td>
 <td>0.0</td>
 </tr>
 <tr>
 <th>2</th>
-<td>2010-07-01T02:00</td>
-<td>4.0</td>
-<td>8.4</td>
-<td>0.0</td>
-<td>9</td>
-<td>0.0</td>
-<td>0.0</td>
+<td>2008</td>
+<td>-33.888567</td>
+<td>151.196533</td>
+<td>-34.0</td>
+<td>151.25</td>
+<td>2010-06-30 02:00:00+00:00</td>
+<td>13.1</td>
+<td>11.3</td>
+<td>0</td>
+<td>522.0</td>
+<td>826.5</td>
+<td>81.0</td>
+<td>3600.0</td>
+<td>-34.0</td>
+<td>151.0</td>
 <td>0.0</td>
 </tr>
 <tr>
 <th>3</th>
-<td>2010-07-01T03:00</td>
-<td>2.9</td>
-<td>8.5</td>
-<td>0.0</td>
-<td>22</td>
-<td>0.0</td>
-<td>0.0</td>
+<td>2008</td>
+<td>-33.888567</td>
+<td>151.196533</td>
+<td>-34.0</td>
+<td>151.25</td>
+<td>2010-06-30 03:00:00+00:00</td>
+<td>13.5</td>
+<td>10.8</td>
+<td>0</td>
+<td>520.0</td>
+<td>827.0</td>
+<td>79.0</td>
+<td>3600.0</td>
+<td>-34.0</td>
+<td>151.0</td>
 <td>0.0</td>
 </tr>
 <tr>
 <th>4</th>
-<td>2010-07-01T04:00</td>
-<td>2.7</td>
-<td>8.2</td>
-<td>0.0</td>
-<td>9</td>
-<td>0.0</td>
-<td>0.0</td>
+<td>2008</td>
+<td>-33.888567</td>
+<td>151.196533</td>
+<td>-34.0</td>
+<td>151.25</td>
+<td>2010-06-30 04:00:00+00:00</td>
+<td>15.3</td>
+<td>11.2</td>
+<td>0</td>
+<td>459.0</td>
+<td>795.2</td>
+<td>76.0</td>
+<td>3600.0</td>
+<td>-34.0</td>
+<td>151.0</td>
 <td>0.0</td>
 </tr>
 </tbody>
@@ -8065,95 +8697,44 @@ Missing values: 0
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=45afa90e">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=1b56ded9">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>The dataset contains 26,304 hourly records from July 2010 through June 2013, with eight columns: the timestamp and seven weather variables. There are no missing values. The first rows show nighttime readings, so zero solar radiation and sunshine are expected.</p>
-<h2 id="Convert-datetime-columns">Convert datetime columns<a class="anchor-link" href="#Convert-datetime-columns">¶</a></h2>
+<h2 id="Hourly-$%5Crightarrow$-half-hourly-(in-UTC)">Hourly $\rightarrow$ half-hourly (in UTC)<a class="anchor-link" href="#Hourly-$%5Crightarrow$-half-hourly-(in-UTC)">¶</a></h2><h3 id="Interpolate-Instantaneous-Variables">Interpolate Instantaneous Variables<a class="anchor-link" href="#Interpolate-Instantaneous-Variables">¶</a></h3><p>Instantaneous variables (temperature, wind, cloud cover) are values at the labelled hour. We interpolate linearly in time to the midpoint.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=29323498">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=fc078615">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [6]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [43]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">df</span><span class="p">[</span><span class="s1">'datetime'</span><span class="p">]</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">df</span><span class="p">[</span><span class="s1">'time'</span><span class="p">])</span>
-<span class="n">df</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s1">'time'</span><span class="p">],</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=dd396593">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="Interpolate-datetimes">Interpolate datetimes<a class="anchor-link" href="#Interpolate-datetimes">¶</a></h3><p>The Open-Meteo time resolution is one hour, where the Ausgrid time resolution is thirty minutes. If using smart-meter data with a different time-resolution, this code will need to be updated.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=09c50d3a">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [7]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">df</span> <span class="o">=</span> <span class="p">(</span>
-    <span class="n">df</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"datetime"</span><span class="p">)</span>
-      <span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="s2">"30min"</span><span class="p">)</span>
-      <span class="o">.</span><span class="n">interpolate</span><span class="p">()</span>
-      <span class="o">.</span><span class="n">reset_index</span><span class="p">())</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=06a518d6">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="Calculate-sun-position">Calculate sun position<a class="anchor-link" href="#Calculate-sun-position">¶</a></h2><ul>
-<li>Source: [(<a href="https://pvlib-python.readthedocs.io/en/stable/">https://pvlib-python.readthedocs.io/en/stable/</a>)]</li>
-</ul>
-<p>The <code>pvlib</code> library provides functions and classes for simulating the performance of photovoltaic energy systems. For now, we are only using the library to calculate solar position.</p>
-<p>Solar position can help predict solar generation because the sun’s angle affects how much irradiance reaches the panels. We use the python library <code>pvlib</code> calculates the sun's zenith angle (height in the sky) and azimuth (compass direction) at each timestamp, using the site's coordinates.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=c11fa243">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [8]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">solar_position</span> <span class="o">=</span> <span class="n">pvlib</span><span class="o">.</span><span class="n">solarposition</span><span class="o">.</span><span class="n">get_solarposition</span><span class="p">(</span>
-    <span class="n">time</span><span class="o">=</span><span class="n">df</span><span class="p">[</span><span class="s1">'datetime'</span><span class="p">],</span>
-    <span class="n">latitude</span><span class="o">=</span><span class="n">lat</span><span class="p">,</span>
-    <span class="n">longitude</span><span class="o">=</span><span class="n">lon</span><span class="p">)</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Half-hour end labels, and their midpoints (15 min earlier)</span>
+<span class="n">labels</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">date_range</span><span class="p">(</span><span class="n">first_label</span><span class="p">,</span> <span class="n">last_label</span><span class="p">,</span> <span class="n">freq</span><span class="o">=</span><span class="s1">'30min'</span><span class="p">)</span>
+<span class="n">midpoints</span> <span class="o">=</span> <span class="n">labels</span> <span class="o">-</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timedelta</span><span class="p">(</span><span class="s1">'15min'</span><span class="p">)</span>
 
-<span class="n">sun</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span>
-    <span class="s1">'datetime'</span><span class="p">:</span> <span class="n">df</span><span class="p">[</span><span class="s1">'datetime'</span><span class="p">],</span>
-    <span class="s1">'solar_zenith'</span><span class="p">:</span> <span class="n">solar_position</span><span class="p">[</span><span class="s1">'zenith'</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">,</span>
-    <span class="s1">'solar_azimuth'</span><span class="p">:</span> <span class="n">solar_position</span><span class="p">[</span><span class="s1">'azimuth'</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">})</span>
+<span class="c1"># np.interp needs numbers, so measure time in hours since the first label</span>
+<span class="n">t0</span> <span class="o">=</span> <span class="n">labels</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="n">mid_hours</span> <span class="o">=</span> <span class="p">(</span><span class="n">midpoints</span> <span class="o">-</span> <span class="n">t0</span><span class="p">)</span> <span class="o">/</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timedelta</span><span class="p">(</span><span class="s1">'1h'</span><span class="p">)</span>
 
-<span class="n">display</span><span class="p">(</span><span class="n">sun</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">10</span><span class="p">))</span>
+<span class="n">frames</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="k">for</span> <span class="n">postcode</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">weather_hourly</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s1">'Postcode'</span><span class="p">):</span>
+    <span class="n">hour_hours</span> <span class="o">=</span> <span class="p">(</span><span class="n">g</span><span class="p">[</span><span class="s1">'time'</span><span class="p">]</span> <span class="o">-</span> <span class="n">t0</span><span class="p">)</span> <span class="o">/</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timedelta</span><span class="p">(</span><span class="s1">'1h'</span><span class="p">)</span>
+    <span class="n">half</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s1">'Postcode'</span><span class="p">:</span> <span class="n">postcode</span><span class="p">,</span> <span class="s1">'datetime'</span><span class="p">:</span> <span class="n">labels</span><span class="p">})</span>
+    <span class="k">for</span> <span class="n">var</span> <span class="ow">in</span> <span class="n">instantaneous_variables</span><span class="p">:</span>
+        <span class="n">half</span><span class="p">[</span><span class="n">var</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">mid_hours</span><span class="p">,</span> <span class="n">hour_hours</span><span class="p">,</span> <span class="n">g</span><span class="p">[</span><span class="n">var</span><span class="p">])</span>
+    <span class="n">frames</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">half</span><span class="p">)</span>
+
+<span class="n">weather_half_hourly</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">frames</span><span class="p">,</span> <span class="n">ignore_index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">weather_half_hourly</span><span class="p">[</span><span class="s1">'cloud_cover'</span><span class="p">]</span> <span class="o">=</span> <span class="n">weather_half_hourly</span><span class="p">[</span><span class="s1">'cloud_cover'</span><span class="p">]</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">100</span><span class="p">)</span>
+
+<span class="n">display</span><span class="p">(</span><span class="n">weather_half_hourly</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
 </pre></div>
 </div>
 </div>
@@ -8184,71 +8765,53 @@ Missing values: 0
 <thead>
 <tr style="text-align: right;">
 <th></th>
+<th>Postcode</th>
 <th>datetime</th>
-<th>solar_zenith</th>
-<th>solar_azimuth</th>
+<th>temperature_2m</th>
+<th>wind_speed_10m</th>
+<th>cloud_cover</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <th>0</th>
-<td>2010-07-01 00:00:00</td>
-<td>63.629805</td>
-<td>30.596393</td>
+<td>2008</td>
+<td>2010-06-30 14:30:00+00:00</td>
+<td>6.950</td>
+<td>10.725</td>
+<td>0.25</td>
 </tr>
 <tr>
 <th>1</th>
-<td>2010-07-01 00:30:00</td>
-<td>60.795110</td>
-<td>23.488543</td>
+<td>2008</td>
+<td>2010-06-30 15:00:00+00:00</td>
+<td>6.850</td>
+<td>10.575</td>
+<td>0.75</td>
 </tr>
 <tr>
 <th>2</th>
-<td>2010-07-01 01:00:00</td>
-<td>58.694007</td>
-<td>15.882641</td>
+<td>2008</td>
+<td>2010-06-30 15:30:00+00:00</td>
+<td>6.525</td>
+<td>10.350</td>
+<td>2.75</td>
 </tr>
 <tr>
 <th>3</th>
-<td>2010-07-01 01:30:00</td>
-<td>57.408202</td>
-<td>7.896041</td>
+<td>2008</td>
+<td>2010-06-30 16:00:00+00:00</td>
+<td>5.975</td>
+<td>10.050</td>
+<td>6.25</td>
 </tr>
 <tr>
 <th>4</th>
-<td>2010-07-01 02:00:00</td>
-<td>56.993552</td>
-<td>359.704938</td>
-</tr>
-<tr>
-<th>5</th>
-<td>2010-07-01 02:30:00</td>
-<td>57.469121</td>
-<td>351.521237</td>
-</tr>
-<tr>
-<th>6</th>
-<td>2010-07-01 03:00:00</td>
-<td>58.813098</td>
-<td>343.555483</td>
-</tr>
-<tr>
-<th>7</th>
-<td>2010-07-01 03:30:00</td>
-<td>60.967450</td>
-<td>335.980353</td>
-</tr>
-<tr>
-<th>8</th>
-<td>2010-07-01 04:00:00</td>
-<td>63.849192</td>
-<td>328.908803</td>
-</tr>
-<tr>
-<th>9</th>
-<td>2010-07-01 04:30:00</td>
-<td>67.363662</td>
-<td>322.391384</td>
+<td>2008</td>
+<td>2010-06-30 16:30:00+00:00</td>
+<td>5.675</td>
+<td>9.750</td>
+<td>6.25</td>
 </tr>
 </tbody>
 </table>
@@ -8258,37 +8821,365 @@ Missing values: 0
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=2f671e05">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=812ca66d">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Finally, we append the sun position to the weather dataframe.</p>
+<h3 id="Interpolate-Preceding-hour-Variables">Interpolate Preceding-hour Variables<a class="anchor-link" href="#Interpolate-Preceding-hour-Variables">¶</a></h3><p>Preceding-hour variables (radiation, sunshine duration) are averages over the hour before the label. The average value best describes the middle of the period. We draw straight lines between the hour-middle point.</p>
+<p>Sunshine duration is seconds of sunshine in the preceding hour (0 to 3,600). It is converted to a fraction of the hour, interpolated like radiation, and converted back to seconds within the half hour (0 to 1,800).</p>
+<p>Radiation and sunshine are clipped at zero, and cloud cover to 0-100%, in case interpolation overshoots slightly.</p>
 </div>
 </div>
 </div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=6547aca5">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="Save-data">Save data<a class="anchor-link" href="#Save-data">¶</a></h2>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=88b2b2c2">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=b4b6a271">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [9]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [44]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">save_filepath</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">processed_data_dir</span><span class="p">,</span> <span class="s1">'open_meteo_processed_data.csv'</span><span class="p">)</span>
-<span class="n">df</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="n">save_filepath</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Half-hour end labels, and their midpoints (15 min earlier)</span>
+<span class="n">labels</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">date_range</span><span class="p">(</span><span class="n">first_label</span><span class="p">,</span> <span class="n">last_label</span><span class="p">,</span> <span class="n">freq</span><span class="o">=</span><span class="s1">'30min'</span><span class="p">)</span>
+<span class="n">midpoints</span> <span class="o">=</span> <span class="n">labels</span> <span class="o">-</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timedelta</span><span class="p">(</span><span class="s1">'15min'</span><span class="p">)</span>
+
+<span class="c1"># np.interp needs numbers, so measure time in hours since the first label</span>
+<span class="n">t0</span> <span class="o">=</span> <span class="n">labels</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="n">mid_hours</span> <span class="o">=</span> <span class="p">(</span><span class="n">midpoints</span> <span class="o">-</span> <span class="n">t0</span><span class="p">)</span> <span class="o">/</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timedelta</span><span class="p">(</span><span class="s1">'1h'</span><span class="p">)</span>
+
+<span class="n">frames</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="k">for</span> <span class="n">postcode</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">weather_hourly</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s1">'Postcode'</span><span class="p">):</span>
+    <span class="n">hour_hours</span> <span class="o">=</span> <span class="p">(</span><span class="n">g</span><span class="p">[</span><span class="s1">'time'</span><span class="p">]</span> <span class="o">-</span> <span class="n">t0</span><span class="p">)</span> <span class="o">/</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timedelta</span><span class="p">(</span><span class="s1">'1h'</span><span class="p">)</span>  <span class="c1"># hourly labels</span>
+    <span class="n">centre_hours</span> <span class="o">=</span> <span class="n">hour_hours</span> <span class="o">-</span> <span class="mf">0.5</span>                     <span class="c1"># middle of the preceding hour</span>
+
+    <span class="n">half</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s1">'Postcode'</span><span class="p">:</span> <span class="n">postcode</span><span class="p">,</span> <span class="s1">'datetime'</span><span class="p">:</span> <span class="n">labels</span><span class="p">})</span>
+
+    <span class="c1"># Instantaneous: value at the labelled hour</span>
+    <span class="k">for</span> <span class="n">var</span> <span class="ow">in</span> <span class="n">instantaneous_variables</span><span class="p">:</span>
+        <span class="n">half</span><span class="p">[</span><span class="n">var</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">mid_hours</span><span class="p">,</span> <span class="n">hour_hours</span><span class="p">,</span> <span class="n">g</span><span class="p">[</span><span class="n">var</span><span class="p">])</span>
+
+    <span class="c1"># Preceding-hour averages: value placed at the middle of its hour</span>
+    <span class="k">for</span> <span class="n">var</span> <span class="ow">in</span> <span class="p">[</span><span class="s1">'shortwave_radiation'</span><span class="p">,</span> <span class="s1">'direct_normal_irradiance'</span><span class="p">,</span> <span class="s1">'diffuse_radiation'</span><span class="p">]:</span>
+        <span class="n">half</span><span class="p">[</span><span class="n">var</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">mid_hours</span><span class="p">,</span> <span class="n">centre_hours</span><span class="p">,</span> <span class="n">g</span><span class="p">[</span><span class="n">var</span><span class="p">])</span>
+
+    <span class="c1"># Sunshine: seconds per hour -&gt; fraction of the hour -&gt; seconds per half hour</span>
+    <span class="n">sunshine_fraction</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">mid_hours</span><span class="p">,</span> <span class="n">centre_hours</span><span class="p">,</span> <span class="n">g</span><span class="p">[</span><span class="s1">'sunshine_duration'</span><span class="p">]</span> <span class="o">/</span> <span class="mi">3600</span><span class="p">)</span>
+    <span class="n">half</span><span class="p">[</span><span class="s1">'sunshine_duration'</span><span class="p">]</span> <span class="o">=</span> <span class="n">sunshine_fraction</span> <span class="o">*</span> <span class="mi">1800</span>
+
+    <span class="n">frames</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">half</span><span class="p">)</span>
+
+<span class="n">weather_half_hourly</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">frames</span><span class="p">,</span> <span class="n">ignore_index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="c1"># Safeguards (linear interpolation shouldn't overshoot, but keep values physical)</span>
+<span class="n">weather_half_hourly</span><span class="p">[</span><span class="s1">'cloud_cover'</span><span class="p">]</span> <span class="o">=</span> <span class="n">weather_half_hourly</span><span class="p">[</span><span class="s1">'cloud_cover'</span><span class="p">]</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">100</span><span class="p">)</span>
+<span class="n">rad_cols</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'shortwave_radiation'</span><span class="p">,</span> <span class="s1">'direct_normal_irradiance'</span><span class="p">,</span> <span class="s1">'diffuse_radiation'</span><span class="p">,</span> <span class="s1">'sunshine_duration'</span><span class="p">]</span>
+<span class="n">weather_half_hourly</span><span class="p">[</span><span class="n">rad_cols</span><span class="p">]</span> <span class="o">=</span> <span class="n">weather_half_hourly</span><span class="p">[</span><span class="n">rad_cols</span><span class="p">]</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">lower</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+
+<span class="n">display</span><span class="p">(</span><span class="n">weather_half_hourly</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
+</div>
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output" data-mime-type="text/html" tabindex="0">
+<div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>Postcode</th>
+<th>datetime</th>
+<th>temperature_2m</th>
+<th>wind_speed_10m</th>
+<th>cloud_cover</th>
+<th>shortwave_radiation</th>
+<th>direct_normal_irradiance</th>
+<th>diffuse_radiation</th>
+<th>sunshine_duration</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>0</th>
+<td>2008</td>
+<td>2010-06-30 14:30:00+00:00</td>
+<td>6.950</td>
+<td>10.725</td>
+<td>0.25</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+</tr>
+<tr>
+<th>1</th>
+<td>2008</td>
+<td>2010-06-30 15:00:00+00:00</td>
+<td>6.850</td>
+<td>10.575</td>
+<td>0.75</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+</tr>
+<tr>
+<th>2</th>
+<td>2008</td>
+<td>2010-06-30 15:30:00+00:00</td>
+<td>6.525</td>
+<td>10.350</td>
+<td>2.75</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+</tr>
+<tr>
+<th>3</th>
+<td>2008</td>
+<td>2010-06-30 16:00:00+00:00</td>
+<td>5.975</td>
+<td>10.050</td>
+<td>6.25</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+</tr>
+<tr>
+<th>4</th>
+<td>2008</td>
+<td>2010-06-30 16:30:00+00:00</td>
+<td>5.675</td>
+<td>9.750</td>
+<td>6.25</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=4bb96506">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="Solar-Position-for-each-Postcode">Solar Position for each Postcode<a class="anchor-link" href="#Solar-Position-for-each-Postcode">¶</a></h2><p>The sun's position affects how much irradiance reaches a panel.</p>
+<ul>
+<li>Solar zenith: angle from straight overhead (0° = overhead, 90° = on the horizon)</li>
+<li>Solar azimuth: compass direction, clockwise from north (90° = east, 0° or 360° = north)</li>
+</ul>
+<p>We compute the sun angle at the midpoint of each half-hour, at each postcode's own coordinates, rather than at the grid cell's. <code>pvlib</code> needs timezone-aware times. A zenith below 90° means the sun was above the horizon at the middle of the half hour, which is how the regression notebook selects daylight rows.</p>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=a2da4b73">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [45]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">solar_position</span><span class="p">(</span><span class="n">lat</span><span class="p">,</span> <span class="n">lon</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Sun's zenith and azimuth (degrees) at the midpoint of each half hour, at one location."""</span>
+    <span class="n">solpos</span> <span class="o">=</span> <span class="n">pvlib</span><span class="o">.</span><span class="n">solarposition</span><span class="o">.</span><span class="n">get_solarposition</span><span class="p">(</span><span class="n">midpoints</span><span class="p">,</span> <span class="n">lat</span><span class="p">,</span> <span class="n">lon</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span>
+        <span class="s1">'datetime'</span><span class="p">:</span> <span class="n">labels</span><span class="p">,</span>  <span class="c1"># end-of-interval label, to match the weather and meter data</span>
+        <span class="s1">'solar_zenith'</span><span class="p">:</span> <span class="n">solpos</span><span class="p">[</span><span class="s1">'zenith'</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">,</span>
+        <span class="s1">'solar_azimuth'</span><span class="p">:</span> <span class="n">solpos</span><span class="p">[</span><span class="s1">'azimuth'</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">})</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=2b98fb63">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [46]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">frames</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="k">for</span> <span class="n">postcode</span><span class="p">,</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">coords</span><span class="o">.</span><span class="n">iterrows</span><span class="p">():</span>
+    <span class="n">sun</span> <span class="o">=</span> <span class="n">solar_position</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s1">'latitude'</span><span class="p">],</span> <span class="n">row</span><span class="p">[</span><span class="s1">'longitude'</span><span class="p">])</span>
+    <span class="n">sun</span><span class="p">[</span><span class="s1">'Postcode'</span><span class="p">]</span> <span class="o">=</span> <span class="n">postcode</span>
+    <span class="n">frames</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">sun</span><span class="p">)</span>
+
+<span class="n">weather_half_hourly</span> <span class="o">=</span> <span class="n">weather_half_hourly</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">frames</span><span class="p">),</span> <span class="n">on</span><span class="o">=</span><span class="p">[</span><span class="s1">'Postcode'</span><span class="p">,</span> <span class="s1">'datetime'</span><span class="p">])</span>
+<span class="n">display</span><span class="p">(</span><span class="n">weather_half_hourly</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
+</div>
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output" data-mime-type="text/html" tabindex="0">
+<div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>Postcode</th>
+<th>datetime</th>
+<th>temperature_2m</th>
+<th>wind_speed_10m</th>
+<th>cloud_cover</th>
+<th>shortwave_radiation</th>
+<th>direct_normal_irradiance</th>
+<th>diffuse_radiation</th>
+<th>sunshine_duration</th>
+<th>solar_zenith</th>
+<th>solar_azimuth</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>0</th>
+<td>2008</td>
+<td>2010-06-30 14:30:00+00:00</td>
+<td>6.950</td>
+<td>10.725</td>
+<td>0.25</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>168.699550</td>
+<td>160.745938</td>
+</tr>
+<tr>
+<th>1</th>
+<td>2008</td>
+<td>2010-06-30 15:00:00+00:00</td>
+<td>6.850</td>
+<td>10.575</td>
+<td>0.75</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>165.261529</td>
+<td>133.754269</td>
+</tr>
+<tr>
+<th>2</th>
+<td>2008</td>
+<td>2010-06-30 15:30:00+00:00</td>
+<td>6.525</td>
+<td>10.350</td>
+<td>2.75</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>160.184487</td>
+<td>117.836689</td>
+</tr>
+<tr>
+<th>3</th>
+<td>2008</td>
+<td>2010-06-30 16:00:00+00:00</td>
+<td>5.975</td>
+<td>10.050</td>
+<td>6.25</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>154.440565</td>
+<td>107.864959</td>
+</tr>
+<tr>
+<th>4</th>
+<td>2008</td>
+<td>2010-06-30 16:30:00+00:00</td>
+<td>5.675</td>
+<td>9.750</td>
+<td>6.25</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>0.0</td>
+<td>148.408572</td>
+<td>100.845910</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=9ac93a6d">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="Save-Data">Save Data<a class="anchor-link" href="#Save-Data">¶</a></h2>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=8ddbdef3">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">weather_half_hourly</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="n">output_filepath</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>

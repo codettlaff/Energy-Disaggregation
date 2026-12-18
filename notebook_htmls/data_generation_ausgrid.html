@@ -7796,17 +7796,51 @@ a.anchor-link {
 <!-- End of mermaid configuration --></head>
 <body class="jp-Notebook" data-jp-theme-light="true" data-jp-theme-name="JupyterLab Light">
 <main>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=2c04ed59">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=367b344e">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h1 id="Data-Generation-Ausgrid">Data Generation Ausgrid<a class="anchor-link" href="#Data-Generation-Ausgrid">¶</a></h1><h2 id="Imports">Imports<a class="anchor-link" href="#Imports">¶</a></h2>
+<h1 id="Data-Generation:-Ausgrid-Solar-Home-Data">Data Generation: Ausgrid Solar Home Data<a class="anchor-link" href="#Data-Generation:-Ausgrid-Solar-Home-Data">¶</a></h1><p>This notebook turns the raw Ausgrid Solar home electricity data into a single, clean table with one row per customer per half-hour time interval.</p>
+<p><strong>Inputs</strong>: Three years (1 July 2010 to 30 June 2013) of half-hourly meter data for 300 homes with gross-metered rooftop PV (data/ausgrid/):</p>
+<ul>
+<li><code>Solar home 2010-2011.csv</code></li>
+<li><code>Solar home 2011-2012.csv</code></li>
+<li><code>Solar home 2012-2013.csv</code></li>
+</ul>
+<p><strong>Outputs</strong> (processed_data/)</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ausgrid_processed_data_v2.csv</code></td>
+<td><code>Customer</code>, <code>Generator Capacity</code>, <code>Postcode</code>, <code>datetime</code>, <code>Eload</code>, <code>Egen</code>, <code>Enet</code></td>
+</tr>
+<tr>
+<td><code>ausgrid_customers.csv</code></td>
+<td>One row per customer: postcode, capacity, controlled-load flag, days of data per category</td>
+</tr>
+</tbody>
+</table>
+<h2 id="Conventions">Conventions<a class="anchor-link" href="#Conventions">¶</a></h2><ol>
+<li><p><strong>A half-hour reading is labelled with the time at the end of the interval:</strong> For example, column <code>0:30</code> denotes the energy consumed over the half hour from <code>0:00</code> to <code>0:30</code>. The last column (<code>0:00</code>) denotes the energy consumed from <code>23:30</code> to midnight. Midnight belongs to the next calendar day, so that reading is labeled <code>date + 1 day, 00:00</code>. In local time, the first timestamp in the dataset is <code>2010-07-01 00:30</code> and the last is <code>2013-07-01 00:00</code>.</p>
+</li>
+<li><p><strong>All datetimes are in UTC:</strong> Ausgrid's timestamps are Sydney clock time: Easter Standard Time (EST, UTC+10) outside summer, and Eastern Daylight Time (EDT, UTC+11) during the summer. We convert to UCT by subtracting 10 hours outside summer and 11 hours in summer. Summer starts at the missing hour in October (the clock jumps from 2:00 to 3:00) and ends at the doubled hour in april (the clock goes back from 3:00 to 2:00). In UTC the first timestamp is <code>2010-07-01 00:30</code> and the last is <code>2013-07-01 00:00</code>.</p>
+</li>
+<li><p><strong>Units:</strong> Every value is energy consumed in kWh over the half-hour interval. The columns are named <code>Eload</code>, <code>Egen</code> and <code>Enet</code> for energy. Multiply by 2 for the average power in kW.</p>
+</li>
+</ol>
+<h2 id="Setup">Setup<a class="anchor-link" href="#Setup">¶</a></h2>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=bf2e55f2">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=08293ab2">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7815,53 +7849,92 @@ a.anchor-link {
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">textwrap</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">IPython.display</span><span class="w"> </span><span class="kn">import</span> <span class="n">display</span>
 </pre></div>
 </div>
 </div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=e96fd000">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d5a63fac">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="Load-Data">Load Data<a class="anchor-link" href="#Load-Data">¶</a></h2><h3 id="Directories">Directories<a class="anchor-link" href="#Directories">¶</a></h3>
+<h2 id="Directories">Directories<a class="anchor-link" href="#Directories">¶</a></h2>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=31942694">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=8c4e22b0">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [2]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [20]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
 <div class="highlight hl-ipython3"><pre><span></span><span class="n">base_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">getcwd</span><span class="p">(),</span> <span class="s1">'..'</span><span class="p">)</span>
 <span class="n">data_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">base_dir</span><span class="p">,</span> <span class="s1">'data'</span><span class="p">,</span> <span class="s1">'ausgrid'</span><span class="p">)</span>
-
 <span class="n">processed_data_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">base_dir</span><span class="p">,</span> <span class="s1">'processed_data'</span><span class="p">)</span>
-<span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">processed_data_dir</span><span class="p">):</span> <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">processed_data_dir</span><span class="p">)</span>
+<span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">processed_data_dir</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="n">processed_data_filepath</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">processed_data_dir</span><span class="p">,</span> <span class="s1">'ausgrid_processed_data.csv'</span><span class="p">)</span>
+<span class="n">postcodes_filepath</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">processed_data_dir</span><span class="p">,</span> <span class="s1">'ausgrid_postcodes.csv'</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=e60b98e9">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d7e4bf21">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h3 id="Load-Data">Load Data<a class="anchor-link" href="#Load-Data">¶</a></h3>
+<h2 id="Load-Raw-Data">Load Raw Data<a class="anchor-link" href="#Load-Raw-Data">¶</a></h2><p>Each yearly CSV starts with one line of explanatory text, so <code>skiprows=1</code> makes pandas take its column headers from the second line. Each row is one customer, one day and one consumption category, with five description columns followed by 48 half-hourly kWh columns:</p>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Customer</code></td>
+<td>Customer ID, 1 to 300</td>
+</tr>
+<tr>
+<td><code>Generator Capacity</code></td>
+<td>PV capacity on the connection application, in kWp</td>
+</tr>
+<tr>
+<td><code>Postcode</code></td>
+<td>Customer's postcode</td>
+</tr>
+<tr>
+<td><code>Consumption Category</code></td>
+<td><code>GC</code> general consumption, <code>CL</code> controlled load, <code>GG</code> gross PV generation</td>
+</tr>
+<tr>
+<td><code>date</code></td>
+<td>The day</td>
+</tr>
+<tr>
+<td><code>0:30</code> ... <code>0:00</code></td>
+<td>kWh in the half hour ending at that time</td>
+</tr>
+</tbody>
+</table>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=6bcddc27">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=eb38c780">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7869,25 +7942,99 @@ a.anchor-link {
 <div class="jp-InputPrompt jp-InputArea-prompt">In [3]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">csv_files</span> <span class="o">=</span> <span class="p">[</span><span class="n">f</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">os</span><span class="o">.</span><span class="n">listdir</span><span class="p">(</span><span class="n">data_dir</span><span class="p">)</span> <span class="k">if</span> <span class="n">f</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s1">'.csv'</span><span class="p">)]</span>
-<span class="n">df_list</span> <span class="o">=</span> <span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">data_dir</span><span class="p">,</span> <span class="n">f</span><span class="p">),</span> <span class="n">low_memory</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">csv_files</span><span class="p">]</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">csv_files</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">f</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">os</span><span class="o">.</span><span class="n">listdir</span><span class="p">(</span><span class="n">data_dir</span><span class="p">)</span> <span class="k">if</span> <span class="n">f</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s1">'.csv'</span><span class="p">))</span>
+<span class="n">raw</span> <span class="o">=</span> <span class="p">{</span><span class="n">f</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">data_dir</span><span class="p">,</span> <span class="n">f</span><span class="p">),</span> <span class="n">skiprows</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">low_memory</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">csv_files</span><span class="p">}</span>
+
+<span class="n">raw_summary</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">([{</span>
+    <span class="s1">'File'</span><span class="p">:</span> <span class="n">f</span><span class="p">,</span>
+    <span class="s1">'Rows'</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="p">),</span>
+    <span class="s1">'Columns'</span><span class="p">:</span> <span class="n">df</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span>
+    <span class="s1">'Customers'</span><span class="p">:</span> <span class="n">df</span><span class="p">[</span><span class="s1">'Customer'</span><span class="p">]</span><span class="o">.</span><span class="n">nunique</span><span class="p">(),</span>
+    <span class="s1">'Postcodes'</span><span class="p">:</span> <span class="n">df</span><span class="p">[</span><span class="s1">'Postcode'</span><span class="p">]</span><span class="o">.</span><span class="n">nunique</span><span class="p">(),</span>
+    <span class="s1">'First date'</span><span class="p">:</span> <span class="n">df</span><span class="p">[</span><span class="s1">'date'</span><span class="p">]</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span>
+    <span class="s1">'Last date'</span><span class="p">:</span> <span class="n">df</span><span class="p">[</span><span class="s1">'date'</span><span class="p">]</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span>
+    <span class="s1">'Missing values'</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="o">.</span><span class="n">sum</span><span class="p">()),</span>
+<span class="p">}</span> <span class="k">for</span> <span class="n">f</span><span class="p">,</span> <span class="n">df</span> <span class="ow">in</span> <span class="n">raw</span><span class="o">.</span><span class="n">items</span><span class="p">()])</span>
+<span class="n">display</span><span class="p">(</span><span class="n">raw_summary</span><span class="o">.</span><span class="n">style</span><span class="o">.</span><span class="n">hide</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="s1">'index'</span><span class="p">))</span>
+
+<span class="n">raw</span> <span class="o">=</span> <span class="p">{</span><span class="n">f</span><span class="p">:</span> <span class="n">df</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="s1">'Row Quality'</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="s1">'ignore'</span><span class="p">)</span> <span class="k">for</span> <span class="n">f</span><span class="p">,</span> <span class="n">df</span> <span class="ow">in</span> <span class="n">raw</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
 </pre></div>
 </div>
 </div>
 </div>
 </div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=deb02b48">
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output" data-mime-type="text/html" tabindex="0">
+<style type="text/css">
+</style>
+<table id="T_628ed">
+<thead>
+<tr>
+<th class="col_heading level0 col0" id="T_628ed_level0_col0">File</th>
+<th class="col_heading level0 col1" id="T_628ed_level0_col1">Rows</th>
+<th class="col_heading level0 col2" id="T_628ed_level0_col2">Columns</th>
+<th class="col_heading level0 col3" id="T_628ed_level0_col3">Customers</th>
+<th class="col_heading level0 col4" id="T_628ed_level0_col4">Postcodes</th>
+<th class="col_heading level0 col5" id="T_628ed_level0_col5">First date</th>
+<th class="col_heading level0 col6" id="T_628ed_level0_col6">Last date</th>
+<th class="col_heading level0 col7" id="T_628ed_level0_col7">Missing values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="data row0 col0" id="T_628ed_row0_col0">Solar home 2010-2011.csv</td>
+<td class="data row0 col1" id="T_628ed_row0_col1">269735</td>
+<td class="data row0 col2" id="T_628ed_row0_col2">53</td>
+<td class="data row0 col3" id="T_628ed_row0_col3">300</td>
+<td class="data row0 col4" id="T_628ed_row0_col4">100</td>
+<td class="data row0 col5" id="T_628ed_row0_col5">1-Jul-10</td>
+<td class="data row0 col6" id="T_628ed_row0_col6">30-Jun-11</td>
+<td class="data row0 col7" id="T_628ed_row0_col7">0</td>
+</tr>
+<tr>
+<td class="data row1 col0" id="T_628ed_row1_col0">Solar home 2011-2012.csv</td>
+<td class="data row1 col1" id="T_628ed_row1_col1">270304</td>
+<td class="data row1 col2" id="T_628ed_row1_col2">54</td>
+<td class="data row1 col3" id="T_628ed_row1_col3">300</td>
+<td class="data row1 col4" id="T_628ed_row1_col4">100</td>
+<td class="data row1 col5" id="T_628ed_row1_col5">1/07/2011</td>
+<td class="data row1 col6" id="T_628ed_row1_col6">30/06/2012</td>
+<td class="data row1 col7" id="T_628ed_row1_col7">270304</td>
+</tr>
+<tr>
+<td class="data row2 col0" id="T_628ed_row2_col0">Solar home 2012-2013.csv</td>
+<td class="data row2 col1" id="T_628ed_row2_col1">268557</td>
+<td class="data row2 col2" id="T_628ed_row2_col2">54</td>
+<td class="data row2 col3" id="T_628ed_row2_col3">300</td>
+<td class="data row2 col4" id="T_628ed_row2_col4">100</td>
+<td class="data row2 col5" id="T_628ed_row2_col5">1/07/2012</td>
+<td class="data row2 col6" id="T_628ed_row2_col6">30/06/2013</td>
+<td class="data row2 col7" id="T_628ed_row2_col7">268557</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=efc6828e">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="Inspect-Each-Dataset">Inspect Each Dataset<a class="anchor-link" href="#Inspect-Each-Dataset">¶</a></h2>
+<p>All three years have 300 customers with 100 unique postcodes. The <code>2011-12</code> and <code>2012-12</code> files have an extra <code>Row Quality</code> column which is all <code>NaN</code>, so we remove it.</p>
+<h2 id="Merge-the-Three-Years">Merge the Three Years<a class="anchor-link" href="#Merge-the-Three-Years">¶</a></h2><p>We stack the three yearly tables. The files use two date formats (1-Jul-10 and 30/06/2013 later), so we parse each explicitly. Any date that matches neither format becomes <code>NaT</code> and is counted. Date parsing is sucessful and there are no unparsed datetimes.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=854001f3">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=c4464faf">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7895,8 +8042,19 @@ a.anchor-link {
 <div class="jp-InputPrompt jp-InputArea-prompt">In [4]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">df</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">csv_files</span><span class="p">,</span> <span class="n">df_list</span><span class="p">):</span>
-    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"File: </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">, Shape: </span><span class="si">{</span><span class="n">df</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">, Columns: </span><span class="si">{</span><span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2">, Missing Values: </span><span class="si">{</span><span class="n">df</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">merged_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">raw</span><span class="o">.</span><span class="n">values</span><span class="p">(),</span> <span class="n">ignore_index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">parse_dates</span><span class="p">(</span><span class="n">s</span><span class="p">):</span>
+    <span class="n">short</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="s1">'</span><span class="si">%d</span><span class="s1">-%b-%y'</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="s1">'coerce'</span><span class="p">)</span>
+    <span class="n">long</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="s1">'</span><span class="si">%d</span><span class="s1">/%m/%Y'</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="s1">'coerce'</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">short</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="n">long</span><span class="p">)</span>
+
+<span class="n">merged_df</span><span class="p">[</span><span class="s1">'date'</span><span class="p">]</span> <span class="o">=</span> <span class="n">parse_dates</span><span class="p">(</span><span class="n">merged_df</span><span class="p">[</span><span class="s1">'date'</span><span class="p">])</span>
+<span class="n">all_dates</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DatetimeIndex</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">merged_df</span><span class="p">[</span><span class="s1">'date'</span><span class="p">]</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span><span class="o">.</span><span class="n">unique</span><span class="p">()))</span>
+<span class="n">total_days</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">all_dates</span><span class="p">)</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unparsed dates: </span><span class="si">{</span><span class="n">merged_df</span><span class="p">[</span><span class="s1">'date'</span><span class="p">]</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Date range: </span><span class="si">{</span><span class="n">all_dates</span><span class="o">.</span><span class="n">min</span><span class="p">()</span><span class="o">.</span><span class="n">date</span><span class="p">()</span><span class="si">}</span><span class="s2"> to </span><span class="si">{</span><span class="n">all_dates</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="o">.</span><span class="n">date</span><span class="p">()</span><span class="si">}</span><span class="s2"> (</span><span class="si">{</span><span class="n">total_days</span><span class="si">}</span><span class="s2"> days)"</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -7909,27 +8067,25 @@ a.anchor-link {
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>File: Solar home 2010-2011.csv, Shape: (269736, 53), Columns: ['2010-2011 Solar home electricity data - Before using this data, please read the attached pdf document "Ausgrid solar home electricity data notes (Aug 2014).pdf"', 'Unnamed: 1', 'Unnamed: 2', 'Unnamed: 3', 'Unnamed: 4', 'Unnamed: 5', 'Unnamed: 6', 'Unnamed: 7', 'Unnamed: 8', 'Unnamed: 9', 'Unnamed: 10', 'Unnamed: 11', 'Unnamed: 12', 'Unnamed: 13', 'Unnamed: 14', 'Unnamed: 15', 'Unnamed: 16', 'Unnamed: 17', 'Unnamed: 18', 'Unnamed: 19', 'Unnamed: 20', 'Unnamed: 21', 'Unnamed: 22', 'Unnamed: 23', 'Unnamed: 24', 'Unnamed: 25', 'Unnamed: 26', 'Unnamed: 27', 'Unnamed: 28', 'Unnamed: 29', 'Unnamed: 30', 'Unnamed: 31', 'Unnamed: 32', 'Unnamed: 33', 'Unnamed: 34', 'Unnamed: 35', 'Unnamed: 36', 'Unnamed: 37', 'Unnamed: 38', 'Unnamed: 39', 'Unnamed: 40', 'Unnamed: 41', 'Unnamed: 42', 'Unnamed: 43', 'Unnamed: 44', 'Unnamed: 45', 'Unnamed: 46', 'Unnamed: 47', 'Unnamed: 48', 'Unnamed: 49', 'Unnamed: 50', 'Unnamed: 51', 'Unnamed: 52'], Missing Values: 0
-File: Solar home 2011-2012.csv, Shape: (270305, 54), Columns: ['2011-2012 Solar home electricity data - Before using this data, please read the attached pdf document "Ausgrid solar home electricity data notes (Aug 2014).pdf"', 'Unnamed: 1', 'Unnamed: 2', 'Unnamed: 3', 'Unnamed: 4', 'Unnamed: 5', 'Unnamed: 6', 'Unnamed: 7', 'Unnamed: 8', 'Unnamed: 9', 'Unnamed: 10', 'Unnamed: 11', 'Unnamed: 12', 'Unnamed: 13', 'Unnamed: 14', 'Unnamed: 15', 'Unnamed: 16', 'Unnamed: 17', 'Unnamed: 18', 'Unnamed: 19', 'Unnamed: 20', 'Unnamed: 21', 'Unnamed: 22', 'Unnamed: 23', 'Unnamed: 24', 'Unnamed: 25', 'Unnamed: 26', 'Unnamed: 27', 'Unnamed: 28', 'Unnamed: 29', 'Unnamed: 30', 'Unnamed: 31', 'Unnamed: 32', 'Unnamed: 33', 'Unnamed: 34', 'Unnamed: 35', 'Unnamed: 36', 'Unnamed: 37', 'Unnamed: 38', 'Unnamed: 39', 'Unnamed: 40', 'Unnamed: 41', 'Unnamed: 42', 'Unnamed: 43', 'Unnamed: 44', 'Unnamed: 45', 'Unnamed: 46', 'Unnamed: 47', 'Unnamed: 48', 'Unnamed: 49', 'Unnamed: 50', 'Unnamed: 51', 'Unnamed: 52', 'Unnamed: 53'], Missing Values: 270304
-File: Solar home 2012-2013.csv, Shape: (268558, 54), Columns: ['2012-2013 Solar home electricity data - Before using this data, please read the attached pdf document "Ausgrid solar home electricity data notes (Aug 2014).pdf"', 'Unnamed: 1', 'Unnamed: 2', 'Unnamed: 3', 'Unnamed: 4', 'Unnamed: 5', 'Unnamed: 6', 'Unnamed: 7', 'Unnamed: 8', 'Unnamed: 9', 'Unnamed: 10', 'Unnamed: 11', 'Unnamed: 12', 'Unnamed: 13', 'Unnamed: 14', 'Unnamed: 15', 'Unnamed: 16', 'Unnamed: 17', 'Unnamed: 18', 'Unnamed: 19', 'Unnamed: 20', 'Unnamed: 21', 'Unnamed: 22', 'Unnamed: 23', 'Unnamed: 24', 'Unnamed: 25', 'Unnamed: 26', 'Unnamed: 27', 'Unnamed: 28', 'Unnamed: 29', 'Unnamed: 30', 'Unnamed: 31', 'Unnamed: 32', 'Unnamed: 33', 'Unnamed: 34', 'Unnamed: 35', 'Unnamed: 36', 'Unnamed: 37', 'Unnamed: 38', 'Unnamed: 39', 'Unnamed: 40', 'Unnamed: 41', 'Unnamed: 42', 'Unnamed: 43', 'Unnamed: 44', 'Unnamed: 45', 'Unnamed: 46', 'Unnamed: 47', 'Unnamed: 48', 'Unnamed: 49', 'Unnamed: 50', 'Unnamed: 51', 'Unnamed: 52', 'Unnamed: 53'], Missing Values: 268557
+<pre>Unparsed dates: 0
+Date range: 2010-07-01 to 2013-06-30 (1096 days)
 </pre>
 </div>
 </div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=4d6eb29e">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=433dd2ca">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>The three Ausgrid files cover solar-home electricity data for 2010-2011, 2011-2012, and 2012-2013. Each file contains approximately 269,000 rows and 53-54 columns. The first row's explanatory text was read as a columns header, leaving most columns named <code>'Unnamed'</code>. The latter two files also report many missing values.</p>
-<h3 id="Skip-the-explanatory-text">Skip the explanatory text<a class="anchor-link" href="#Skip-the-explanatory-text">¶</a></h3>
+<h2 id="Detect-Controlled-Load">Detect Controlled Load<a class="anchor-link" href="#Detect-Controlled-Load">¶</a></h2><p>One customer (Customer 2) is missing data for General Consumption and Gross Generation, only having measurements for 1015 out of 1096 days. Additionally, only some homes have a controlled-load circuit, so CL can be absent entirely. 161 out of 300 customers have no controlled-load circuit. 12 customers have only partial data for controlled-load.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=f877ece9">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=3d697e11">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7937,27 +8093,124 @@ File: Solar home 2012-2013.csv, Shape: (268558, 54), Columns: ['2012-2013 Solar 
 <div class="jp-InputPrompt jp-InputArea-prompt">In [5]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">df_list</span> <span class="o">=</span> <span class="p">[</span>
-    <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">data_dir</span><span class="p">,</span> <span class="n">f</span><span class="p">),</span> <span class="n">skiprows</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">low_memory</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">csv_files</span><span class="p">]</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">categories</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'GC'</span><span class="p">,</span> <span class="s1">'CL'</span><span class="p">,</span> <span class="s1">'GG'</span><span class="p">]</span>
+<span class="n">n_days</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">all_dates</span><span class="p">)</span>
+
+<span class="n">days_per_category</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="n">merged_df</span><span class="o">.</span><span class="n">groupby</span><span class="p">([</span><span class="s1">'Customer'</span><span class="p">,</span> <span class="s1">'Consumption Category'</span><span class="p">])</span><span class="o">.</span><span class="n">size</span><span class="p">()</span>
+    <span class="o">.</span><span class="n">unstack</span><span class="p">()</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="n">categories</span><span class="p">)</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">))</span>
+
+<span class="n">display</span><span class="p">(</span><span class="n">days_per_category</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
+<span class="n">missing_GC_data</span> <span class="o">=</span> <span class="n">days_per_category</span><span class="p">[</span><span class="s1">'GC'</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">total_days</span>
+<span class="n">missing_GG_data</span> <span class="o">=</span> <span class="n">days_per_category</span><span class="p">[</span><span class="s1">'GG'</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">total_days</span>
+<span class="n">has_no_cl</span> <span class="o">=</span> <span class="n">days_per_category</span><span class="p">[</span><span class="s1">'CL'</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span>
+<span class="n">has_partial_cl</span> <span class="o">=</span> <span class="p">(</span><span class="n">days_per_category</span><span class="p">[</span><span class="s1">'CL'</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">days_per_category</span><span class="p">[</span><span class="s1">'CL'</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">total_days</span><span class="p">)</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Customers with missing General Consumption data: </span><span class="si">{</span><span class="n">missing_GC_data</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Customers with missing Gross Generation data: </span><span class="si">{</span><span class="n">missing_GG_data</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Customers with no controlled-load circuit: </span><span class="si">{</span><span class="n">has_no_cl</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Customers with partial data for controlled-load circuit: </span><span class="si">{</span><span class="n">has_partial_cl</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
 </div>
 </div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=f48c8705">
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output" data-mime-type="text/html" tabindex="0">
+<div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th>Consumption Category</th>
+<th>GC</th>
+<th>CL</th>
+<th>GG</th>
+</tr>
+<tr>
+<th>Customer</th>
+<th></th>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>1</th>
+<td>1096</td>
+<td>1096</td>
+<td>1096</td>
+</tr>
+<tr>
+<th>2</th>
+<td>1015</td>
+<td>1015</td>
+<td>1015</td>
+</tr>
+<tr>
+<th>3</th>
+<td>1096</td>
+<td>1096</td>
+<td>1096</td>
+</tr>
+<tr>
+<th>4</th>
+<td>1096</td>
+<td>1096</td>
+<td>1096</td>
+</tr>
+<tr>
+<th>5</th>
+<td>1096</td>
+<td>1096</td>
+<td>1096</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
+<pre>Customers with missing General Consumption data: 1
+Customers with missing Gross Generation data: 1
+Customers with no controlled-load circuit: 161
+Customers with partial data for controlled-load circuit: 12
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=4be5280c">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p><code>skiprows=1</code> skips the explanatory first row, so pandas uses the next row for the column headers. This merely skips the row during import. It doesn't modify the CSV file itself.</p>
-<h3 id="Inspect-the-Row-Quality-Column">Inspect the <code>Row Quality</code> Column<a class="anchor-link" href="#Inspect-the-Row-Quality-Column">¶</a></h3><p>The <code>2011-2012</code> and <code>2012-2013</code> datasets have an additional <code>Row Quality</code> column. The Ausgrid documentation claims <code>Row Quality</code> distinguishes actual readings from non-actual readings. Inspect this column.</p>
+<p>For every customer x date x category column, missing entries become NaN. If that customer has no controlled-load circuit, the CL values become 0.0.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=028db644">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=268d73bf">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7965,111 +8218,21 @@ File: Solar home 2012-2013.csv, Shape: (268558, 54), Columns: ['2012-2013 Solar 
 <div class="jp-InputPrompt jp-InputArea-prompt">In [6]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">df</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">csv_files</span><span class="p">,</span> <span class="n">df_list</span><span class="p">):</span>
-    <span class="k">if</span> <span class="s2">"Row Quality"</span> <span class="ow">in</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
-        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-        <span class="nb">print</span><span class="p">(</span><span class="n">df</span><span class="p">[</span><span class="s2">"Row Quality"</span><span class="p">]</span><span class="o">.</span><span class="n">value_counts</span><span class="p">(</span><span class="n">dropna</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell-outputWrapper">
-<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
-</div>
-<div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>
-Solar home 2011-2012.csv
-Row Quality
-NaN    270304
-Name: count, dtype: int64
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">time_cols</span> <span class="o">=</span> <span class="p">[</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">merged_df</span><span class="o">.</span><span class="n">columns</span> <span class="k">if</span> <span class="s1">':'</span> <span class="ow">in</span> <span class="n">c</span><span class="p">]</span>
+<span class="n">key</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'Customer'</span><span class="p">,</span> <span class="s1">'date'</span><span class="p">,</span> <span class="s1">'Consumption Category'</span><span class="p">]</span>
 
-Solar home 2012-2013.csv
-Row Quality
-NaN    268557
-Name: count, dtype: int64
-</pre>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=db6d7af6">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>This prints the counts of each <code>Row Quality</code> value, including missing values, for datasets that contain the column. In both datasets, every <code>Row Quality </code> value is missing. So this column provides no usable information. Delete this column.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=32fbfeeb">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [7]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">df_list</span> <span class="o">=</span> <span class="p">[</span><span class="n">df</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="s2">"Row Quality"</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">)</span> <span class="k">for</span> <span class="n">df</span> <span class="ow">in</span> <span class="n">df_list</span><span class="p">]</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=6c39254f">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>This removes the column from each DataFrame that has it. <code>errors="ignore"</code> avoids an error for the dataset without that column.</p>
-<h2 id="Merge-all-three-years.">Merge all three years.<a class="anchor-link" href="#Merge-all-three-years.">¶</a></h2><p>Stack the three yearly DataFrames into one with <code>concat</code>.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=99ca406c">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [8]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">merged_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">df_list</span><span class="p">,</span> <span class="n">ignore_index</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">sort</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=2d96b726">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Inspect the merged dataset.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=3c93a9e2">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [9]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="s2">"Shape:"</span><span class="p">,</span> <span class="n">merged_df</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
+<span class="c1"># Every customer x date x category; missing rows become NaN</span>
+<span class="n">full_index</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">MultiIndex</span><span class="o">.</span><span class="n">from_product</span><span class="p">([</span><span class="n">days_per_category</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">all_dates</span><span class="p">,</span> <span class="n">categories</span><span class="p">],</span> <span class="n">names</span><span class="o">=</span><span class="n">key</span><span class="p">)</span>
+<span class="n">merged_df</span> <span class="o">=</span> <span class="n">merged_df</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="n">key</span><span class="p">)</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span><span class="n">full_index</span><span class="p">)</span><span class="o">.</span><span class="n">reset_index</span><span class="p">()</span>
+
+<span class="c1"># Restore per-customer attributes on the newly added rows</span>
+<span class="n">merged_df</span><span class="p">[[</span><span class="s1">'Generator Capacity'</span><span class="p">,</span> <span class="s1">'Postcode'</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(</span><span class="n">merged_df</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s1">'Customer'</span><span class="p">)[[</span><span class="s1">'Generator Capacity'</span><span class="p">,</span> <span class="s1">'Postcode'</span><span class="p">]]</span><span class="o">.</span><span class="n">transform</span><span class="p">(</span><span class="s1">'first'</span><span class="p">))</span>
+
+<span class="c1"># No CL circuit -&gt; CL is truly zero</span>
+<span class="n">no_cl_rows</span> <span class="o">=</span> <span class="n">merged_df</span><span class="p">[</span><span class="s1">'Customer'</span><span class="p">]</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">has_no_cl</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">merged_df</span><span class="p">[</span><span class="s1">'Consumption Category'</span><span class="p">]</span> <span class="o">==</span> <span class="s1">'CL'</span><span class="p">)</span>
+<span class="n">merged_df</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">no_cl_rows</span><span class="p">,</span> <span class="n">time_cols</span><span class="p">]</span> <span class="o">=</span> <span class="mf">0.0</span>
+
 <span class="n">display</span><span class="p">(</span><span class="n">merged_df</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
-<span class="n">merged_df</span><span class="o">.</span><span class="n">info</span><span class="p">()</span>
-<span class="n">display</span><span class="p">(</span><span class="n">merged_df</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="n">ascending</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">10</span><span class="p">))</span>
 </pre></div>
 </div>
 </div>
@@ -8079,13 +8242,6 @@ Name: count, dtype: int64
 <div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
 </div>
 <div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Shape: (808596, 53)
-</pre>
-</div>
-</div>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output" data-mime-type="text/html" tabindex="0">
@@ -8108,10 +8264,10 @@ Name: count, dtype: int64
 <tr style="text-align: right;">
 <th></th>
 <th>Customer</th>
+<th>date</th>
+<th>Consumption Category</th>
 <th>Generator Capacity</th>
 <th>Postcode</th>
-<th>Consumption Category</th>
-<th>date</th>
 <th>0:30</th>
 <th>1:00</th>
 <th>1:30</th>
@@ -8134,10 +8290,10 @@ Name: count, dtype: int64
 <tr>
 <th>0</th>
 <td>1</td>
-<td>3.78</td>
-<td>2076</td>
+<td>2010-07-01</td>
 <td>GC</td>
-<td>1-Jul-10</td>
+<td>3.78</td>
+<td>2076.0</td>
 <td>0.303</td>
 <td>0.471</td>
 <td>0.083</td>
@@ -8158,10 +8314,10 @@ Name: count, dtype: int64
 <tr>
 <th>1</th>
 <td>1</td>
-<td>3.78</td>
-<td>2076</td>
+<td>2010-07-01</td>
 <td>CL</td>
-<td>1-Jul-10</td>
+<td>3.78</td>
+<td>2076.0</td>
 <td>1.250</td>
 <td>1.244</td>
 <td>1.256</td>
@@ -8182,10 +8338,10 @@ Name: count, dtype: int64
 <tr>
 <th>2</th>
 <td>1</td>
-<td>3.78</td>
-<td>2076</td>
+<td>2010-07-01</td>
 <td>GG</td>
-<td>1-Jul-10</td>
+<td>3.78</td>
+<td>2076.0</td>
 <td>0.000</td>
 <td>0.000</td>
 <td>0.000</td>
@@ -8206,10 +8362,10 @@ Name: count, dtype: int64
 <tr>
 <th>3</th>
 <td>1</td>
-<td>3.78</td>
-<td>2076</td>
+<td>2010-07-02</td>
 <td>GC</td>
-<td>2-Jul-10</td>
+<td>3.78</td>
+<td>2076.0</td>
 <td>0.116</td>
 <td>0.346</td>
 <td>0.122</td>
@@ -8230,10 +8386,10 @@ Name: count, dtype: int64
 <tr>
 <th>4</th>
 <td>1</td>
-<td>3.78</td>
-<td>2076</td>
+<td>2010-07-02</td>
 <td>CL</td>
-<td>2-Jul-10</td>
+<td>3.78</td>
+<td>2076.0</td>
 <td>1.238</td>
 <td>1.238</td>
 <td>1.256</td>
@@ -8257,145 +8413,124 @@ Name: count, dtype: int64
 </div>
 </div>
 </div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>&lt;class 'pandas.DataFrame'&gt;
-RangeIndex: 808596 entries, 0 to 808595
-Data columns (total 53 columns):
- #   Column                Non-Null Count   Dtype  
----  ------                --------------   -----  
- 0   Customer              808596 non-null  int64  
- 1   Generator Capacity    808596 non-null  float64
- 2   Postcode              808596 non-null  int64  
- 3   Consumption Category  808596 non-null  str    
- 4   date                  808596 non-null  str    
- 5   0:30                  808596 non-null  float64
- 6   1:00                  808596 non-null  float64
- 7   1:30                  808596 non-null  float64
- 8   2:00                  808596 non-null  float64
- 9   2:30                  808596 non-null  float64
- 10  3:00                  808596 non-null  float64
- 11  3:30                  808596 non-null  float64
- 12  4:00                  808596 non-null  float64
- 13  4:30                  808596 non-null  float64
- 14  5:00                  808596 non-null  float64
- 15  5:30                  808596 non-null  float64
- 16  6:00                  808596 non-null  float64
- 17  6:30                  808596 non-null  float64
- 18  7:00                  808596 non-null  float64
- 19  7:30                  808596 non-null  float64
- 20  8:00                  808596 non-null  float64
- 21  8:30                  808596 non-null  float64
- 22  9:00                  808596 non-null  float64
- 23  9:30                  808596 non-null  float64
- 24  10:00                 808596 non-null  float64
- 25  10:30                 808596 non-null  float64
- 26  11:00                 808596 non-null  float64
- 27  11:30                 808596 non-null  float64
- 28  12:00                 808596 non-null  float64
- 29  12:30                 808596 non-null  float64
- 30  13:00                 808596 non-null  float64
- 31  13:30                 808596 non-null  float64
- 32  14:00                 808596 non-null  float64
- 33  14:30                 808596 non-null  float64
- 34  15:00                 808596 non-null  float64
- 35  15:30                 808596 non-null  float64
- 36  16:00                 808596 non-null  float64
- 37  16:30                 808596 non-null  float64
- 38  17:00                 808596 non-null  float64
- 39  17:30                 808596 non-null  float64
- 40  18:00                 808596 non-null  float64
- 41  18:30                 808596 non-null  float64
- 42  19:00                 808596 non-null  float64
- 43  19:30                 808596 non-null  float64
- 44  20:00                 808596 non-null  float64
- 45  20:30                 808596 non-null  float64
- 46  21:00                 808596 non-null  float64
- 47  21:30                 808596 non-null  float64
- 48  22:00                 808596 non-null  float64
- 49  22:30                 808596 non-null  float64
- 50  23:00                 808596 non-null  float64
- 51  23:30                 808596 non-null  float64
- 52  0:00                  808596 non-null  float64
-dtypes: float64(49), int64(2), str(2)
-memory usage: 327.0 MB
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Customer                0
-Generator Capacity      0
-Postcode                0
-Consumption Category    0
-date                    0
-0:30                    0
-1:00                    0
-1:30                    0
-2:00                    0
-2:30                    0
-dtype: int64</pre>
 </div>
 </div>
 </div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=642c9cff">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d94c342c">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>The merged dataset has 808,596 rows and 53 columns. It contains customer and locations details, a data and consumption category, and 48 half-hourly readings. All columns have a value in every row, and the ten columns with the most missing values each have zero missing values. Note that <code>date</code> is currently stored as text, not as a datetime.</p>
-<h3 id="Convert-wide-format-to-long-format">Convert wide format to long format<a class="anchor-link" href="#Convert-wide-format-to-long-format">¶</a></h3><ul>
-<li>Source: [(<a href="https://www.geeksforgeeks.org/python/python-pandas-melt/">https://www.geeksforgeeks.org/python/python-pandas-melt/</a>)]</li>
-</ul>
-<p>Pivot reshapes data from long to wide, turning a column into a row. Unpivot turns a row into a column. Pandas <code>.melt()</code> is used to transform a DataFrame from wide format to long format. It converts selected columns into rows, while keeping other specified columns unchanged. The parameters are:</p>
-<ul>
-<li><code>frame</code>: DataFrame to be reshaped.</li>
-<li><code>id_vars</code>: Column(s) to retain as identifiers.</li>
-<li><code>value_vars</code>: Column(s) to unpivot (turn into rows).</li>
-<li><code>var_name</code>: Name of new column containing the original columns names, defaults to <code>'variable'</code>.</li>
-<li><code>value_name</code>: Name of the new columns containing the corresponding values, defaults to <code>'value'</code>.</li>
-</ul>
+<h2 id="Get-List-of-Postcodes">Get List of Postcodes<a class="anchor-link" href="#Get-List-of-Postcodes">¶</a></h2>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=f1678352">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=145f8d37">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [10]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [19]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Half-hour columns</span>
-<span class="n">time_cols</span> <span class="o">=</span> <span class="n">merged_df</span><span class="o">.</span><span class="n">columns</span><span class="p">[</span><span class="mi">5</span><span class="p">:]</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">merged_df</span><span class="p">[</span><span class="s1">'Postcode'</span><span class="p">]</span> <span class="o">=</span> <span class="n">merged_df</span><span class="p">[</span><span class="s1">'Postcode'</span><span class="p">]</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s1">'Int64'</span><span class="p">)</span>
+<span class="n">customer_postcodes</span> <span class="o">=</span> <span class="n">merged_df</span><span class="p">[[</span><span class="s1">'Customer'</span><span class="p">,</span> <span class="s1">'Postcode'</span><span class="p">]]</span><span class="o">.</span><span class="n">drop_duplicates</span><span class="p">()</span><span class="o">.</span><span class="n">reset_index</span><span class="p">(</span><span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Number of Unique Postcodes: </span><span class="si">{</span><span class="n">customer_postcodes</span><span class="p">[</span><span class="s2">"Postcode"</span><span class="p">]</span><span class="o">.</span><span class="n">nunique</span><span class="p">()</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
+</div>
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
+<pre>Number of Unique Postcodes: 100
+</pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=6670c29f">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="Build-Load-and-Generation-Columns">Build Load and Generation Columns<a class="anchor-link" href="#Build-Load-and-Generation-Columns">¶</a></h2><ol>
+<li><p>Split the merged table into one wide table per category (GC, CL, GG), indexed by (Customer, date).</p>
+</li>
+<li><p>Compute:</p>
+</li>
+</ol>
+<ul>
+<li>Eload = GC + CL: Total household consumption (kWh per half-hour).</li>
+<li>Egen = GG: Gross PV generation (kWh per half-hour).</li>
+<li>Enet = Eload - Egen: Net consumption from the grid. Positive means importing, negative means exporting.</li>
+</ul>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=8545c621">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [8]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">by_cat</span> <span class="o">=</span> <span class="n">merged_df</span><span class="o">.</span><span class="n">set_index</span><span class="p">([</span><span class="s1">'Customer'</span><span class="p">,</span> <span class="s1">'date'</span><span class="p">])</span>
+<span class="n">GC</span><span class="p">,</span> <span class="n">CL</span><span class="p">,</span> <span class="n">GG</span> <span class="o">=</span> <span class="p">(</span><span class="n">by_cat</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">by_cat</span><span class="p">[</span><span class="s1">'Consumption Category'</span><span class="p">]</span> <span class="o">==</span> <span class="n">c</span><span class="p">,</span> <span class="n">time_cols</span><span class="p">]</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">categories</span><span class="p">)</span>
 
-<span class="n">df_long</span> <span class="o">=</span> <span class="n">merged_df</span><span class="o">.</span><span class="n">melt</span><span class="p">(</span>
-    <span class="n">id_vars</span><span class="o">=</span><span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">[:</span><span class="mi">5</span><span class="p">],</span>
-    <span class="n">value_vars</span><span class="o">=</span><span class="n">time_cols</span><span class="p">,</span>
-    <span class="n">var_name</span><span class="o">=</span><span class="s1">'time'</span><span class="p">,</span>
-    <span class="n">value_name</span><span class="o">=</span><span class="s1">'kWh'</span><span class="p">)</span>
+<span class="n">Eload</span> <span class="o">=</span> <span class="n">GC</span> <span class="o">+</span> <span class="n">CL</span>
+<span class="n">Egen</span> <span class="o">=</span> <span class="n">GG</span>
+<span class="n">Enet</span> <span class="o">=</span> <span class="n">Eload</span> <span class="o">-</span> <span class="n">Egen</span>
 </pre></div>
 </div>
 </div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=e572b989">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=f00e3025">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>This reshapes the data from wide to the tidier long format. It keeps the first five columns as identifying information, and turns the 48 half-hour columns into two columns: <code>time</code> and <code>kWh</code>. The result, <code>df_long</code>, has one row per customer/date/category/time reading.</p>
+<h2 id="Reshape-to-Long-Format-and-Convert-to-UTC">Reshape to Long Format and Convert to UTC<a class="anchor-link" href="#Reshape-to-Long-Format-and-Convert-to-UTC">¶</a></h2><p>Each wide row holds one customer-day as 48 consecutive half-hour columns.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=a16108ff">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=4e50f74d">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [9]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">merged_df_long</span> <span class="o">=</span> <span class="n">merged_df</span><span class="o">.</span><span class="n">melt</span><span class="p">(</span>
+    <span class="n">id_vars</span><span class="o">=</span><span class="p">[</span><span class="s1">'Customer'</span><span class="p">,</span> <span class="s1">'Generator Capacity'</span><span class="p">,</span> <span class="s1">'Postcode'</span><span class="p">,</span> <span class="s1">'Consumption Category'</span><span class="p">,</span> <span class="s1">'date'</span><span class="p">],</span>
+    <span class="n">value_vars</span><span class="o">=</span><span class="n">time_cols</span><span class="p">,</span> <span class="n">var_name</span><span class="o">=</span><span class="s1">'time'</span><span class="p">,</span> <span class="n">value_name</span><span class="o">=</span><span class="s1">'E'</span><span class="p">)</span>
+
+<span class="c1"># Interval-end: The '0:00' columns is midnight, and belongs to the next day.</span>
+<span class="n">local</span> <span class="o">=</span> <span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'date'</span><span class="p">]</span> <span class="o">+</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_timedelta</span><span class="p">(</span><span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'time'</span><span class="p">]</span> <span class="o">+</span> <span class="s1">':00'</span><span class="p">)</span>
+<span class="n">local</span> <span class="o">+=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_timedelta</span><span class="p">((</span><span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'time'</span><span class="p">]</span> <span class="o">==</span> <span class="s1">'0:00'</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">),</span> <span class="n">unit</span><span class="o">=</span><span class="s1">'D'</span><span class="p">)</span>
+
+<span class="c1"># Automatically handle daylight-saving switch.</span>
+<span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'datetime'</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">local</span><span class="o">.</span><span class="n">dt</span><span class="o">.</span><span class="n">tz_localize</span><span class="p">(</span><span class="s1">'Australia/Sydney'</span><span class="p">,</span> <span class="n">ambiguous</span><span class="o">=</span><span class="s1">'NaT'</span><span class="p">,</span> <span class="n">nonexistent</span><span class="o">=</span><span class="s1">'NaT'</span><span class="p">)</span><span class="o">.</span><span class="n">dt</span><span class="o">.</span><span class="n">tz_convert</span><span class="p">(</span><span class="s1">'UTC'</span><span class="p">))</span>
+<span class="n">merged_df_long</span> <span class="o">=</span> <span class="n">merged_df_long</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s1">'date'</span><span class="p">,</span> <span class="s1">'time'</span><span class="p">])</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=586bb840">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8403,7 +8538,7 @@ dtype: int64</pre>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [11]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">display</span><span class="p">(</span><span class="n">df_long</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">10</span><span class="p">))</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">display</span><span class="p">(</span><span class="n">merged_df_long</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
 </pre></div>
 </div>
 </div>
@@ -8438,9 +8573,8 @@ dtype: int64</pre>
 <th>Generator Capacity</th>
 <th>Postcode</th>
 <th>Consumption Category</th>
-<th>date</th>
-<th>time</th>
-<th>kWh</th>
+<th>E</th>
+<th>datetime</th>
 </tr>
 </thead>
 <tbody>
@@ -8450,9 +8584,8 @@ dtype: int64</pre>
 <td>3.78</td>
 <td>2076</td>
 <td>GC</td>
-<td>1-Jul-10</td>
-<td>0:30</td>
 <td>0.303</td>
+<td>2010-06-30 14:30:00+00:00</td>
 </tr>
 <tr>
 <th>1</th>
@@ -8460,9 +8593,8 @@ dtype: int64</pre>
 <td>3.78</td>
 <td>2076</td>
 <td>CL</td>
-<td>1-Jul-10</td>
-<td>0:30</td>
 <td>1.250</td>
+<td>2010-06-30 14:30:00+00:00</td>
 </tr>
 <tr>
 <th>2</th>
@@ -8470,9 +8602,8 @@ dtype: int64</pre>
 <td>3.78</td>
 <td>2076</td>
 <td>GG</td>
-<td>1-Jul-10</td>
-<td>0:30</td>
 <td>0.000</td>
+<td>2010-06-30 14:30:00+00:00</td>
 </tr>
 <tr>
 <th>3</th>
@@ -8480,9 +8611,8 @@ dtype: int64</pre>
 <td>3.78</td>
 <td>2076</td>
 <td>GC</td>
-<td>2-Jul-10</td>
-<td>0:30</td>
 <td>0.116</td>
+<td>2010-07-01 14:30:00+00:00</td>
 </tr>
 <tr>
 <th>4</th>
@@ -8490,59 +8620,8 @@ dtype: int64</pre>
 <td>3.78</td>
 <td>2076</td>
 <td>CL</td>
-<td>2-Jul-10</td>
-<td>0:30</td>
 <td>1.238</td>
-</tr>
-<tr>
-<th>5</th>
-<td>1</td>
-<td>3.78</td>
-<td>2076</td>
-<td>GG</td>
-<td>2-Jul-10</td>
-<td>0:30</td>
-<td>0.000</td>
-</tr>
-<tr>
-<th>6</th>
-<td>1</td>
-<td>3.78</td>
-<td>2076</td>
-<td>GC</td>
-<td>3-Jul-10</td>
-<td>0:30</td>
-<td>0.730</td>
-</tr>
-<tr>
-<th>7</th>
-<td>1</td>
-<td>3.78</td>
-<td>2076</td>
-<td>CL</td>
-<td>3-Jul-10</td>
-<td>0:30</td>
-<td>1.250</td>
-</tr>
-<tr>
-<th>8</th>
-<td>1</td>
-<td>3.78</td>
-<td>2076</td>
-<td>GG</td>
-<td>3-Jul-10</td>
-<td>0:30</td>
-<td>0.000</td>
-</tr>
-<tr>
-<th>9</th>
-<td>1</td>
-<td>3.78</td>
-<td>2076</td>
-<td>GC</td>
-<td>4-Jul-10</td>
-<td>0:30</td>
-<td>0.155</td>
+<td>2010-07-01 14:30:00+00:00</td>
 </tr>
 </tbody>
 </table>
@@ -8552,88 +8631,17 @@ dtype: int64</pre>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=58e1b74b">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=52703dc8">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="Convert-datetime-columns">Convert datetime columns<a class="anchor-link" href="#Convert-datetime-columns">¶</a></h2><ul>
-<li>Source: [(<a href="https://www.influxdata.com/blog/pandas-datetime-tutorial/">https://www.influxdata.com/blog/pandas-datetime-tutorial/</a>)]</li>
-</ul>
-<p>Pandas DateTime can be very useful when working with a large amount of time-series data. The DateTime data type allows us to perform operations such as arithmetic and filtering on our datetimes.</p>
-<p>The dataset uses two text columns for <code>date</code> and <code>time</code>. Convert this to a single standard datetime column with the proper variable type. Using a datetime type allows pandas to sort, filter, and perform calculations on datetime values.</p>
+<p>The 3-year range has 6 daylight-saving switches (3 in October, 3 in April). That gives 12 NaT rows for each of the 900 customer-category series (300 customers x 3 categories), which gives 900 x 12 = 10,800 <code>NaT</code> values.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=d7fd6ffd">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [12]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">datetime</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span>
-    <span class="n">df_long</span><span class="p">[</span><span class="s1">'date'</span><span class="p">]</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)</span> <span class="o">+</span> <span class="s2">" "</span> <span class="o">+</span> <span class="n">df_long</span><span class="p">[</span><span class="s1">'time'</span><span class="p">],</span>
-    <span class="nb">format</span><span class="o">=</span><span class="s1">'mixed'</span><span class="p">,</span>
-    <span class="n">dayfirst</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-    <span class="n">errors</span><span class="o">=</span><span class="s1">'coerce'</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=892496f0">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>This combines each row's <code>date</code> and <code>time</code> strings, then converts them into a pandas datetime value. <code>format=mixed</code> lets pandas infer the format separately for each value. <code>dayfirst=True</code> interprets dates as day-month-year. <code>errors='coerce'</code> turns any invalid or unparseable date/time values in <code>NaT</code> (missing datetime) instead of raising an error. Next, check for missing datetimes.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=7b86581a">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [13]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid datetimes: </span><span class="si">{</span><span class="n">datetime</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">datetime</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> 
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell-outputWrapper">
-<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
-</div>
-<div class="jp-OutputArea jp-Cell-outputArea">
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Invalid datetimes: 0/38812608
-</pre>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=df17ab7e">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>There are no missing values, meaning the entire column was converted sucessfully. Next, add the converted <code>datetime</code> column to the original dataframe, and remove the old <code>date</code> and <code>time</code> columns.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=f661f55d">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=c0aa5a0c">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8641,122 +8649,7 @@ dtype: int64</pre>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [14]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">df_long</span><span class="p">[</span><span class="s1">'datetime'</span><span class="p">]</span> <span class="o">=</span> <span class="n">datetime</span>
-<span class="n">df_long</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s1">'date'</span><span class="p">,</span> <span class="s1">'time'</span><span class="p">],</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d2be1e2e">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="Create-load-columns">Create load columns<a class="anchor-link" href="#Create-load-columns">¶</a></h2><p>The <code>Consumption Category</code> column contains three unique values: <code>'CL'</code> for controlled load, <code>'GC'</code> for general consumption, and <code>'GG'</code> for gross generation. The <code>kWh</code> columns contains the corresponding energy value. We will use this information to construction three new columns: <code>'Pload'</code> for total consumption, <code>'Pgen'</code> for generation, and <code>'Pnet'</code> for net consumption.</p>
-<h3 id="Create-pivot-table">Create pivot table<a class="anchor-link" href="#Create-pivot-table">¶</a></h3><ul>
-<li>Source: [(<a href="https://pandas.pydata.org/docs/user_guide/reshaping.html">https://pandas.pydata.org/docs/user_guide/reshaping.html</a>)]</li>
-</ul>
-<p><code>melt()</code> and <code>pivot_table</code> reshape the data in opposite directions. Earlier, <code>melt()</code> turned half-hour time interval columns into rows, creating the columns <code>time</code> and <code>kWh</code>. Here, <code>pivot_table()</code> turns the <code>Consumption Category</code> values into separate columns with <code>kWh</code> as their values.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=d37d1212">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [15]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">df_loadconverted</span> <span class="o">=</span> <span class="n">df_long</span><span class="o">.</span><span class="n">pivot_table</span><span class="p">(</span>
-    <span class="n">index</span><span class="o">=</span><span class="p">[</span><span class="s1">'Customer'</span><span class="p">,</span> <span class="s1">'Generator Capacity'</span><span class="p">,</span> <span class="s1">'Postcode'</span><span class="p">,</span> <span class="s1">'datetime'</span><span class="p">],</span>
-    <span class="n">columns</span><span class="o">=</span><span class="s1">'Consumption Category'</span><span class="p">,</span>
-    <span class="n">values</span><span class="o">=</span><span class="s1">'kWh'</span><span class="p">,</span>
-    <span class="n">aggfunc</span><span class="o">=</span><span class="s1">'sum'</span><span class="p">)</span><span class="o">.</span><span class="n">reset_index</span><span class="p">()</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=02f16fab">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>This reshapes <code>df_long</code> so each row represents one customer at one datetime, with separate columns for each consumption category. If multiple readings share the same customer, datetime, and category, <code>aggfunc='sum'</code> adds them together. If each combination is unique, the sum leaves the reading unchanges. <code>reset_index()</code> returns the identifying fields to regular columns. Now, the table has three new columns: <code>'CL'</code>, <code>'GC'</code>, and <code>'GG'</code>.</p>
-<h3 id="Create-load-columns">Create load columns<a class="anchor-link" href="#Create-load-columns">¶</a></h3>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=8e6de290">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [16]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">df_loadconverted</span><span class="p">[</span><span class="s1">'Pload'</span><span class="p">]</span> <span class="o">=</span> <span class="n">df_loadconverted</span><span class="p">[</span><span class="s1">'CL'</span><span class="p">]</span> <span class="o">+</span> <span class="n">df_loadconverted</span><span class="p">[</span><span class="s1">'GC'</span><span class="p">]</span>
-<span class="n">df_loadconverted</span><span class="p">[</span><span class="s1">'Pgen'</span><span class="p">]</span> <span class="o">=</span> <span class="n">df_loadconverted</span><span class="p">[</span><span class="s1">'GG'</span><span class="p">]</span>
-<span class="n">df_loadconverted</span><span class="p">[</span><span class="s1">'Pnet'</span><span class="p">]</span> <span class="o">=</span> <span class="n">df_loadconverted</span><span class="p">[</span><span class="s1">'Pload'</span><span class="p">]</span> <span class="o">+</span> <span class="n">df_loadconverted</span><span class="p">[</span><span class="s1">'Pgen'</span><span class="p">]</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=fd6a9ca7">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Remove the original consumption category columns.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=913d7932">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [17]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">df_loadconverted</span> <span class="o">=</span> <span class="n">df_loadconverted</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"CL"</span><span class="p">,</span> <span class="s2">"GC"</span><span class="p">,</span> <span class="s2">"GG"</span><span class="p">],</span> <span class="n">errors</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=27bf2cdc">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Inspect the resulting dataframe.</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=05267b0b">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [18]:</div>
-<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
-<div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Shape: </span><span class="si">{</span><span class="n">df_loadconverted</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Columns: </span><span class="si">{</span><span class="n">df_loadconverted</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Missing values: </span><span class="si">{</span><span class="n">df_loadconverted</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-<span class="n">display</span><span class="p">(</span><span class="n">df_loadconverted</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">10</span><span class="p">))</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'datetime'</span><span class="p">]</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
 </pre></div>
 </div>
 </div>
@@ -8769,12 +8662,52 @@ dtype: int64</pre>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Shape: (15778512, 7)
-Columns: ['Customer', 'Generator Capacity', 'Postcode', 'datetime', 'Pload', 'Pgen', 'Pnet']
-Missing values: 17045856
+<pre>10800
 </pre>
 </div>
 </div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=3231eb3f">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [15]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Drop rows with missing datetimes (due to daylight-saving switch)</span>
+<span class="n">merged_df_long</span> <span class="o">=</span> <span class="n">merged_df_long</span><span class="o">.</span><span class="n">dropna</span><span class="p">(</span><span class="n">subset</span><span class="o">=</span><span class="p">[</span><span class="s1">'datetime'</span><span class="p">])</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=9fe84483">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [16]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># One column per category: GC, CL, GG</span>
+<span class="n">id_cols</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'Customer'</span><span class="p">,</span> <span class="s1">'Generator Capacity'</span><span class="p">,</span> <span class="s1">'Postcode'</span><span class="p">,</span> <span class="s1">'datetime'</span><span class="p">]</span>
+<span class="n">merged_df_long</span> <span class="o">=</span> <span class="p">(</span><span class="n">merged_df_long</span>
+    <span class="o">.</span><span class="n">pivot</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="n">id_cols</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="s1">'Consumption Category'</span><span class="p">,</span> <span class="n">values</span><span class="o">=</span><span class="s1">'E'</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">reset_index</span><span class="p">()</span>
+    <span class="o">.</span><span class="n">rename_axis</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="kc">None</span><span class="p">))</span>
+
+<span class="n">display</span><span class="p">(</span><span class="n">merged_df_long</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
+</div>
+<div class="jp-OutputArea jp-Cell-outputArea">
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output" data-mime-type="text/html" tabindex="0">
@@ -8795,14 +8728,14 @@ Missing values: 17045856
 <table border="1" class="dataframe">
 <thead>
 <tr style="text-align: right;">
-<th>Consumption Category</th>
+<th></th>
 <th>Customer</th>
 <th>Generator Capacity</th>
 <th>Postcode</th>
 <th>datetime</th>
-<th>Pload</th>
-<th>Pgen</th>
-<th>Pnet</th>
+<th>CL</th>
+<th>GC</th>
+<th>GG</th>
 </tr>
 </thead>
 <tbody>
@@ -8811,100 +8744,50 @@ Missing values: 17045856
 <td>1</td>
 <td>3.78</td>
 <td>2076</td>
-<td>2010-07-01 00:00:00</td>
-<td>1.200</td>
+<td>2010-06-30 14:30:00+00:00</td>
+<td>1.250</td>
+<td>0.303</td>
 <td>0.0</td>
-<td>1.200</td>
 </tr>
 <tr>
 <th>1</th>
 <td>1</td>
 <td>3.78</td>
 <td>2076</td>
-<td>2010-07-01 00:30:00</td>
-<td>1.553</td>
+<td>2010-06-30 15:00:00+00:00</td>
+<td>1.244</td>
+<td>0.471</td>
 <td>0.0</td>
-<td>1.553</td>
 </tr>
 <tr>
 <th>2</th>
 <td>1</td>
 <td>3.78</td>
 <td>2076</td>
-<td>2010-07-01 01:00:00</td>
-<td>1.715</td>
+<td>2010-06-30 15:30:00+00:00</td>
+<td>1.256</td>
+<td>0.083</td>
 <td>0.0</td>
-<td>1.715</td>
 </tr>
 <tr>
 <th>3</th>
 <td>1</td>
 <td>3.78</td>
 <td>2076</td>
-<td>2010-07-01 01:30:00</td>
-<td>1.339</td>
+<td>2010-06-30 16:00:00+00:00</td>
+<td>0.744</td>
+<td>0.121</td>
 <td>0.0</td>
-<td>1.339</td>
 </tr>
 <tr>
 <th>4</th>
 <td>1</td>
 <td>3.78</td>
 <td>2076</td>
-<td>2010-07-01 02:00:00</td>
-<td>0.865</td>
+<td>2010-06-30 16:30:00+00:00</td>
+<td>0.019</td>
+<td>0.361</td>
 <td>0.0</td>
-<td>0.865</td>
-</tr>
-<tr>
-<th>5</th>
-<td>1</td>
-<td>3.78</td>
-<td>2076</td>
-<td>2010-07-01 02:30:00</td>
-<td>0.380</td>
-<td>0.0</td>
-<td>0.380</td>
-</tr>
-<tr>
-<th>6</th>
-<td>1</td>
-<td>3.78</td>
-<td>2076</td>
-<td>2010-07-01 03:00:00</td>
-<td>1.329</td>
-<td>0.0</td>
-<td>1.329</td>
-</tr>
-<tr>
-<th>7</th>
-<td>1</td>
-<td>3.78</td>
-<td>2076</td>
-<td>2010-07-01 03:30:00</td>
-<td>0.191</td>
-<td>0.0</td>
-<td>0.191</td>
-</tr>
-<tr>
-<th>8</th>
-<td>1</td>
-<td>3.78</td>
-<td>2076</td>
-<td>2010-07-01 04:00:00</td>
-<td>0.098</td>
-<td>0.0</td>
-<td>0.098</td>
-</tr>
-<tr>
-<th>9</th>
-<td>1</td>
-<td>3.78</td>
-<td>2076</td>
-<td>2010-07-01 04:30:00</td>
-<td>0.104</td>
-<td>0.0</td>
-<td>0.104</td>
 </tr>
 </tbody>
 </table>
@@ -8913,26 +8796,15 @@ Missing values: 17045856
 </div>
 </div>
 </div>
-</div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=a11100e5">
-<div class="jp-Cell-inputWrapper" tabindex="0">
-<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
-</div>
-<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
-</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>The new dataset has 15,778,512 rows and 7 columns: customer and location details, datetime, and <code>Pload</code>, <code>Pgen</code>, and <code>Pnet</code>. It contains 17,045,856 missing cells in total, meaning values must be missing from multiple columns. Inspect which columns are missing values, and how many are missing from each:</p>
-</div>
-</div>
-</div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=863771f7">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=35f040fa">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [19]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [23]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="n">display</span><span class="p">(</span><span class="n">df_loadconverted</span><span class="o">.</span><span class="n">isna</span><span class="p">()</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="n">ascending</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"First Label: </span><span class="si">{</span><span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'datetime'</span><span class="p">]</span><span class="o">.</span><span class="n">min</span><span class="p">()</span><span class="si">}</span><span class="s2">, Last Label: </span><span class="si">{</span><span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'datetime'</span><span class="p">]</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -8945,41 +8817,161 @@ Missing values: 17045856
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Consumption Category
-Pload                 8522928
-Pnet                  8522928
-Customer                    0
-Postcode                    0
-Generator Capacity          0
-datetime                    0
-Pgen                        0
-dtype: int64</pre>
+<pre>First Label: 2010-06-30 14:30:00+00:00, Last Label: 2013-06-30 14:00:00+00:00
+</pre>
 </div>
 </div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=211b9670">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=ad018d56">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Load readings are missing at some timestamps, but generation readings are available throughout. Since generation data may still be useful for forecasting, we’ll retain those records and leave the missing load values as explicit nulls for now.</p>
+<h2 id="Build-Load-and-Generation-Columns">Build Load and Generation Columns<a class="anchor-link" href="#Build-Load-and-Generation-Columns">¶</a></h2><p><code>$E_\text{load}$ = GC + CL</code>: Total household consumption (kWh per half-hour)</p>
+<p><code>$E_\text{gen}$ = GG</code>: Gross PV generation (kWh per half-hour)</p>
+<p><code>$E_\text{net}$ = $E_\text{load} - E_\text{gen}$</code>: Net consumption from the grid. Positive means importing, negative means exporting.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=c09119a8">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=1d619e40">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [20]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [17]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="c1">## Save processed data</span>
-<span class="n">save_filepath</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">processed_data_dir</span><span class="p">,</span> <span class="s1">'ausgrid_processed_data.csv'</span><span class="p">)</span>
-<span class="n">df_loadconverted</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="n">save_filepath</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Replace GC, CL, GG with Eload, Egen, Enet</span>
+<span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'Eload'</span><span class="p">]</span> <span class="o">=</span> <span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'GC'</span><span class="p">]</span> <span class="o">+</span> <span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'CL'</span><span class="p">]</span>
+<span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'Egen'</span><span class="p">]</span> <span class="o">=</span> <span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'GG'</span><span class="p">]</span>
+<span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'Enet'</span><span class="p">]</span> <span class="o">=</span> <span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'Eload'</span><span class="p">]</span> <span class="o">-</span> <span class="n">merged_df_long</span><span class="p">[</span><span class="s1">'Egen'</span><span class="p">]</span>
+<span class="n">merged_df_long</span> <span class="o">=</span> <span class="p">(</span><span class="n">merged_df_long</span>
+    <span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="n">categories</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">sort_values</span><span class="p">([</span><span class="s1">'Customer'</span><span class="p">,</span> <span class="s1">'datetime'</span><span class="p">])</span>
+    <span class="o">.</span><span class="n">reset_index</span><span class="p">(</span><span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+
+<span class="n">display</span><span class="p">(</span><span class="n">merged_df_long</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
+</pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
+</div>
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output" data-mime-type="text/html" tabindex="0">
+<div>
+<style scoped="">
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+<thead>
+<tr style="text-align: right;">
+<th></th>
+<th>Customer</th>
+<th>Generator Capacity</th>
+<th>Postcode</th>
+<th>datetime</th>
+<th>Eload</th>
+<th>Egen</th>
+<th>Enet</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th>0</th>
+<td>1</td>
+<td>3.78</td>
+<td>2076</td>
+<td>2010-06-30 14:30:00+00:00</td>
+<td>1.553</td>
+<td>0.0</td>
+<td>1.553</td>
+</tr>
+<tr>
+<th>1</th>
+<td>1</td>
+<td>3.78</td>
+<td>2076</td>
+<td>2010-06-30 15:00:00+00:00</td>
+<td>1.715</td>
+<td>0.0</td>
+<td>1.715</td>
+</tr>
+<tr>
+<th>2</th>
+<td>1</td>
+<td>3.78</td>
+<td>2076</td>
+<td>2010-06-30 15:30:00+00:00</td>
+<td>1.339</td>
+<td>0.0</td>
+<td>1.339</td>
+</tr>
+<tr>
+<th>3</th>
+<td>1</td>
+<td>3.78</td>
+<td>2076</td>
+<td>2010-06-30 16:00:00+00:00</td>
+<td>0.865</td>
+<td>0.0</td>
+<td>0.865</td>
+</tr>
+<tr>
+<th>4</th>
+<td>1</td>
+<td>3.78</td>
+<td>2076</td>
+<td>2010-06-30 16:30:00+00:00</td>
+<td>0.380</td>
+<td>0.0</td>
+<td>0.380</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d7e911ee">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="Save-Processed-Data">Save Processed Data<a class="anchor-link" href="#Save-Processed-Data">¶</a></h2>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=cf49c32c">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [21]:</div>
+<div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="cm-editor cm-s-jupyter">
+<div class="highlight hl-ipython3"><pre><span></span><span class="n">merged_df_long</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="n">processed_data_filepath</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">customer_postcodes</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="n">postcodes_filepath</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
